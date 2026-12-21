@@ -78,6 +78,31 @@ export const PRESET_PETS: PetProfile[] = [
     }
   },
   {
+    id: 'earl-british',
+    nameZh: '灰灰',
+    nameEn: 'Earl',
+    species: 'cat',
+    badgeZh: '圆脸英短蓝猫',
+    badgeEn: 'British Shorthair',
+    presetPattern: 'british',
+    morph: {
+      earStyle: 'cat',
+      earScale: 0.95,
+      muzzleLength: 0.95,
+      chonkiness: 1.12,
+      legLength: 0.98,
+      tailLength: 1.0,
+      tailFluff: 1.18,
+      furLength: 1.02,
+      furSoftness: 1.25,
+      eyeColor: '#df9d36',
+      noseColor: '#5c5b63',
+      pawPadColor: '#66636c',
+      innerEarColor: '#b9adb4',
+      whiskerColor: '#eef1f6'
+    }
+  },
+  {
     id: 'oreo-tuxedo',
     nameZh: '奥利奥',
     nameEn: 'Oreo',
@@ -381,6 +406,7 @@ export function createPresetThumbnail(pet: PetProfile): string {
     calico: { main: '#faf4ea', patch1: '#d47638', patch2: '#3f342d', ear: '#e3b2a6' },
     ragdoll: { main: '#fbf7f0', patch1: '#6e5b4f', patch2: '#8a7466', ear: '#e8c4be' },
     tabby: { main: '#e89248', patch1: '#c26226', patch2: '#faecd6', ear: '#ebb9a7' },
+    british: { main: '#828b9b', patch1: '#646d7d', patch2: '#a4adb9', ear: '#b9adb4' },
     tuxedo: { main: '#323036', patch1: '#faf9f6', patch2: '#4a464e', ear: '#c9a3a1' },
     shiba: { main: '#da863e', patch1: '#faf2e2', patch2: '#b8662a', ear: '#e5be9e' }
   }

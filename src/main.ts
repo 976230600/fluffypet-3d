@@ -4,12 +4,15 @@ import type { DanceId, EarStyle, MusicId, PetProfile, PoseId, RoomThemeId } from
 import { I18n, type TextKey } from './i18n'
 import {
   PRESET_PETS,
-  buildPresetCoatCanvas,
   createCoatTextureFromCanvas,
   createPresetThumbnail
 } from './pet/presets'
 import { PetSkeleton } from './pet/skeleton'
-import { generatePetSurface, type PetSurfaceData } from './pet/sdfMesh'
+import {
+  getModelKeyForPreset,
+  loadGlbPetSurface,
+  type GlbPetSurfaceData
+} from './pet/glbCatLoader'
 import { PetFaceAndPaws } from './pet/faceDetails'
 import { DEFAULT_STRANDS, MAX_STRANDS, MIN_STRANDS, PetFurSystem } from './pet/furSystem'
 import { PetWalker } from './animation/walker'
@@ -56,10 +59,17 @@ class FluffyPetApp {
   // Active 3D Pet assembly
   private petRoot = new THREE.Group()
   private skeleton!: PetSkeleton
-  private surface!: PetSurfaceData
+  private surface!: GlbPetSurfaceData
   private furSystem!: PetFurSystem
   private faceDetails!: PetFaceAndPaws
-  private coatTexture!: THREE.Texture
+  private customCoatTexture: THREE.Texture | null = null
+  private loadSeq = 0
+  private pawWorldArr = [
+    new THREE.Vector4(),
+    new THREE.Vector4(),
+    new THREE.Vector4(),
+    new THREE.Vector4()
+  ]
 
   // Pet profiles (5 built-in presets + localStorage custom pets)
   private presets: PetProfile[] = []
@@ -158,39 +168,45 @@ class FluffyPetApp {
   }
 
   private async loadPet(profile: PetProfile, silent = false) {
+    const seq = ++this.loadSeq
     this.activePet = profile
 
-    // Build or load coat texture
-    let coatCanvas: HTMLCanvasElement
-    if (profile.coatDataUrl) {
-      coatCanvas = await loadCoatCanvasFromDataUrl(profile.coatDataUrl)
-    } else {
-      coatCanvas = buildPresetCoatCanvas(profile.presetPattern ?? 'calico')
+    const modelKey = getModelKeyForPreset(profile.presetPattern, profile.morph.earStyle)
+    const [surface, customCanvas] = await Promise.all([
+      loadGlbPetSurface(modelKey, profile.morph),
+      profile.coatDataUrl ? loadCoatCanvasFromDataUrl(profile.coatDataUrl) : Promise.resolve(null)
+    ])
+    // Guard against rapid clicks in pet gallery
+    if (seq !== this.loadSeq) return
+
+    if (this.customCoatTexture) {
+      this.customCoatTexture.dispose()
+      this.customCoatTexture = null
+    }
+    if (customCanvas) {
+      this.customCoatTexture = createCoatTextureFromCanvas(customCanvas)
     }
 
-    if (this.coatTexture) this.coatTexture.dispose()
-    this.coatTexture = createCoatTextureFromCanvas(coatCanvas)
-
-    // Rebuild parametric SDF mesh, 28-bone skeleton, facial details & 120k fur strands!
-    this.surface = generatePetSurface(profile.morph)
+    this.surface = surface
     if (!this.skeleton) {
-      this.skeleton = new PetSkeleton(profile.morph)
+      this.skeleton = new PetSkeleton(surface.rig, surface.isCurledBackTail)
     } else {
-      this.skeleton.rebuild(profile.morph)
+      this.skeleton.setBindRig(surface.rig, surface.isCurledBackTail)
     }
 
     if (!this.furSystem) {
-      this.furSystem = new PetFurSystem(this.surface, this.coatTexture, profile.morph)
+      this.furSystem = new PetFurSystem(surface, this.customCoatTexture, profile.morph)
       this.petRoot.add(this.furSystem.group)
     } else {
-      this.furSystem.build(this.surface, this.coatTexture, profile.morph)
+      this.furSystem.build(surface, this.customCoatTexture, profile.morph)
     }
 
+    const isDog = profile.species === 'dog' || modelKey === 'shiba-inu-dog'
     if (!this.faceDetails) {
-      this.faceDetails = new PetFaceAndPaws(profile.morph, this.surface.rig)
+      this.faceDetails = new PetFaceAndPaws(profile.morph, surface.face, isDog)
       this.petRoot.add(this.faceDetails.group)
     } else {
-      this.faceDetails.rebuild(profile.morph, this.surface.rig)
+      this.faceDetails.rebuild(profile.morph, surface.face, isDog)
     }
 
     // Re-apply current room lighting & retro mode to fresh fur shader
@@ -611,6 +627,7 @@ class FluffyPetApp {
       const turnOn = this.activePose !== 'dance'
       if (turnOn) {
         this.activePose = 'dance'
+        this.walker.faceToward(this.camera.position.x, this.camera.position.z, 0.36)
         this.reactions.state.roll.wake()
         this.dances.setStyle(this.activeDance)
         this.dances.setActive(true)
@@ -634,6 +651,8 @@ class FluffyPetApp {
       this.targetWeights = map[pose]
       if (pose === 'walk') {
         this.walker.pickNextRoamTarget()
+      } else {
+        this.walker.faceToward(this.camera.position.x, this.camera.position.z, 0.48)
       }
     }
 
@@ -986,18 +1005,33 @@ class FluffyPetApp {
       morph: this.activePet.morph
     })
 
-    // 6. Push Bones & Soft Petting Brush Trail to 120,000+ GPU Fur Strands + Face/Paws!
-    this.furSystem.update(this.elapsed, this.skeleton.matrices, this.reactions.brushTrail)
-    this.faceDetails.update(
+    // 6. Push Bones, Live Blink/Squint & Soft Petting Brush Trail to Velvety Micro-Fur + 3D Whiskers!
+    this.furSystem.update(
+      this.elapsed,
       this.skeleton.matrices,
+      this.reactions.brushTrail,
       this.reactions.state.blink,
-      this.reactions.state.happySquint,
-      Math.max(this.reactions.state.meowJaw, danceSample?.jawOpen ?? 0),
-      this.lookSmooth.x,
-      this.lookSmooth.y
+      this.reactions.state.happySquint
     )
+    this.faceDetails.update(this.skeleton.matrices)
 
-    // 7. Update Cozy Sunlit Room (animated dappled leaves, fluttering curtain, dynamic pet shadow, dance glow!)
+    // Compute exact live world XZ positions + ground proximity for all 4 paws -> crisp grounded paw contact shadows!
+    this.petRoot.updateMatrixWorld()
+    const rig = this.surface.rig
+    const pawDefs: Array<[number, [number, number, number]]> = [
+      [16, rig.fl[3]],
+      [19, rig.fr[3]],
+      [22, rig.hl[3]],
+      [25, rig.hr[3]]
+    ]
+    for (let i = 0; i < 4; i++) {
+      const [bIdx, p0] = pawDefs[i]
+      this.tmpVec.set(p0[0], p0[1], p0[2]).applyMatrix4(this.skeleton.matrices[bIdx]).applyMatrix4(this.petRoot.matrixWorld)
+      const contact = Math.max(0, Math.min(1, 1 - (this.tmpVec.y - 0.015) / 0.065))
+      this.pawWorldArr[i].set(this.tmpVec.x, this.tmpVec.y, this.tmpVec.z, contact)
+    }
+
+    // 7. Update Cozy Sunlit Room (animated dappled leaves, fluttering curtain, dynamic 4-paw contact shadows, dance glow!)
     this.room.update(
       dt,
       this.elapsed,
@@ -1006,7 +1040,8 @@ class FluffyPetApp {
       this.poseWeights[0] + this.poseWeights[1],
       danceSample ? danceSample.blend : 0,
       danceMeta.accentColor,
-      danceSample ? danceSample.beatPulse : 0
+      danceSample ? danceSample.beatPulse : 0,
+      this.pawWorldArr
     )
 
     // 8. Update 360° Orbit & Soft Walk-Follow Camera

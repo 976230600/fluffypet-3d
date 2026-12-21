@@ -9,22 +9,22 @@ const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x
  */
 export class OrbitCameraController {
   // Target state (user manipulated)
-  targetYaw = 0.68
-  targetTilt = 0.21
+  targetYaw = 0.62
+  targetTilt = 0.16
   targetZoom = 1.0
 
   // Smoothed current state
-  yaw = 0.68
-  tilt = 0.21
+  yaw = 0.62
+  tilt = 0.16
   zoom = 1.0
 
   // Smoothly followed look-at world point
-  focus = new THREE.Vector3(0.01, 0.175, 0)
+  focus = new THREE.Vector3(0.02, 0.19, 0)
   stageCam = false
 
-  private readonly homeYaw = 0.72
-  private readonly homeTilt = 0.17
-  private readonly baseDistance = 1.24
+  private readonly homeYaw = 0.62
+  private readonly homeTilt = 0.16
+  private readonly baseDistance = 1.08
 
   orbit(deltaYaw: number, deltaTilt: number) {
     this.targetYaw += deltaYaw

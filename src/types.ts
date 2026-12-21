@@ -38,7 +38,7 @@ export interface PetProfile {
   morph: PetMorphology
   coatDataUrl?: string      // data URL for custom uploaded coat texture
   thumbnailUrl?: string     // preview thumbnail
-  presetPattern?: 'calico' | 'ragdoll' | 'tabby' | 'tuxedo' | 'shiba'
+  presetPattern?: 'calico' | 'ragdoll' | 'tabby' | 'british' | 'tuxedo' | 'shiba'
   isCustom?: boolean
 }
 

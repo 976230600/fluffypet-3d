@@ -266,24 +266,24 @@ export function pickPetBody(
   const by = rig.pelvis[1]
 
   const spheres: PickSphere[] = [
-    { bone: 4, center: [hx + 0.008, hy + 0.004, 0], radius: 0.072, region: 'head' },
-    { bone: 5, center: [hx + 0.045, hy - 0.024, 0], radius: 0.042, region: 'chin' },
-    { bone: 6, center: [rig.earL[0], rig.earL[1] + 0.035, rig.earL[2] + 0.008], radius: 0.036, region: 'earL' },
-    { bone: 7, center: [rig.earR[0], rig.earR[1] + 0.035, rig.earR[2] - 0.008], radius: 0.036, region: 'earR' },
-    { bone: 3, center: [0.140, by + 0.056, 0], radius: 0.062 * chonk, region: 'head' },
-    { bone: 2, center: [0.095, by + 0.006, 0], radius: 0.082 * chonk, region: 'back' },
-    { bone: 1, center: [0.0, by + 0.002, 0], radius: 0.078 * chonk, region: 'belly' },
-    { bone: 0, center: [-0.108, by + 0.004, 0], radius: 0.082 * chonk, region: 'back' },
-    // Paws (priority small spheres for toe bean tapping!)
-    { bone: 16, center: rig.fl[3], radius: 0.036, region: 'paw0' },
-    { bone: 19, center: rig.fr[3], radius: 0.036, region: 'paw1' },
-    { bone: 22, center: rig.hl[3], radius: 0.036, region: 'paw2' },
-    { bone: 25, center: rig.hr[3], radius: 0.036, region: 'paw3' },
+    { bone: 4, center: [hx + 0.010, hy + 0.004, 0], radius: 0.072, region: 'head' },
+    { bone: 5, center: [rig.jaw[0] + 0.012, rig.jaw[1], 0], radius: 0.040, region: 'chin' },
+    { bone: 6, center: [rig.earL[0], rig.earL[1] + 0.028, rig.earL[2] + 0.006], radius: 0.034, region: 'earL' },
+    { bone: 7, center: [rig.earR[0], rig.earR[1] + 0.028, rig.earR[2] - 0.006], radius: 0.034, region: 'earR' },
+    { bone: 3, center: [rig.neck[0], rig.neck[1], 0], radius: 0.060 * chonk, region: 'head' },
+    { bone: 2, center: [rig.chest[0], rig.chest[1], 0], radius: 0.080 * chonk, region: 'back' },
+    { bone: 1, center: [rig.spine[0], rig.spine[1], 0], radius: 0.078 * chonk, region: 'belly' },
+    { bone: 0, center: [rig.pelvis[0], by, 0], radius: 0.080 * chonk, region: 'back' },
+    // Paws (exact real GLB paw landmarks!)
+    { bone: 16, center: rig.fl[3], radius: 0.034, region: 'paw0' },
+    { bone: 19, center: rig.fr[3], radius: 0.034, region: 'paw1' },
+    { bone: 22, center: rig.hl[3], radius: 0.034, region: 'paw2' },
+    { bone: 25, center: rig.hr[3], radius: 0.034, region: 'paw3' },
     // Legs
-    { bone: 15, center: [0.102, 0.08, rig.fl[1][2]], radius: 0.034, region: 'paw0' },
-    { bone: 18, center: [0.102, 0.08, rig.fr[1][2]], radius: 0.034, region: 'paw1' },
-    { bone: 21, center: [-0.112, 0.09, rig.hl[1][2]], radius: 0.038, region: 'back' },
-    { bone: 24, center: [-0.112, 0.09, rig.hr[1][2]], radius: 0.038, region: 'back' },
+    { bone: 15, center: rig.fl[1], radius: 0.034, region: 'paw0' },
+    { bone: 18, center: rig.fr[1], radius: 0.034, region: 'paw1' },
+    { bone: 21, center: rig.hl[1], radius: 0.038, region: 'back' },
+    { bone: 24, center: rig.hr[1], radius: 0.038, region: 'back' },
     // Tail segments
     { bone: 9, center: rig.tail[1], radius: 0.036, region: 'tail' },
     { bone: 11, center: rig.tail[3], radius: 0.034, region: 'tail' },

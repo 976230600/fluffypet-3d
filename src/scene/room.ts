@@ -19,17 +19,17 @@ export interface RoomThemeConfig {
 export const ROOM_THEMES: Record<RoomThemeId, RoomThemeConfig> = {
   sunroom: {
     id: 'sunroom',
-    bgTop: '#fff3db',
-    bgBottom: '#dbb081',
-    wallColor: '#eedcc7',
-    sunDir: [0.58, 0.72, 0.38],
-    sunColor: '#fff0cf',
-    skyColor: '#dee7f3',
-    groundColor: '#c99d77',
-    ambientIntensity: 0.92,
-    sunIntensity: 1.55,
-    fogColor: '#ebd4b7',
-    dappleStrength: 1.0
+    bgTop: '#fff7e8',
+    bgBottom: '#e5be8f',
+    wallColor: '#f4e6d3',
+    sunDir: [0.56, 0.72, 0.40],
+    sunColor: '#fff2d8',
+    skyColor: '#e4ecf7',
+    groundColor: '#d2a67f',
+    ambientIntensity: 0.96,
+    sunIntensity: 1.52,
+    fogColor: '#f1dfc8',
+    dappleStrength: 0.92
   },
   sunset: {
     id: 'sunset',
@@ -82,7 +82,7 @@ function createOakFloorTexture(): THREE.CanvasTexture {
   canvas.height = H
   const ctx = canvas.getContext('2d')!
 
-  ctx.fillStyle = '#cfa06e'
+  ctx.fillStyle = '#dec096'
   ctx.fillRect(0, 0, W, H)
 
   const plankRows = 8
@@ -93,53 +93,52 @@ function createOakFloorTexture(): THREE.CanvasTexture {
     const offset = ((row * 347) % W)
     const joints = [offset, (offset + 512) % W]
 
-    // Subtle warm oak plank tonal variation
-    const toneShift = ((row * 53) % 19) - 9
-    const r = 208 + toneShift
-    const g = 159 + Math.round(toneShift * 0.8)
-    const b = 108 + Math.round(toneShift * 0.6)
+    // Airy Niannian honey-blonde oak plank tonal variation
+    const toneShift = ((row * 53) % 15) - 7
+    const r = 224 + toneShift
+    const g = 188 + Math.round(toneShift * 0.82)
+    const b = 142 + Math.round(toneShift * 0.65)
     ctx.fillStyle = `rgb(${r},${g},${b})`
     ctx.fillRect(0, y0, W, plankH)
 
-    // Fine oak wood grain fibers
-    for (let s = 0; s < 55; s++) {
-      const sy = y0 + (s / 55) * plankH
-      const alpha = 0.04 + ((s * 29 + row * 17) % 10) * 0.011
-      ctx.strokeStyle = s % 3 === 0 ? `rgba(116,74,38,${alpha})` : `rgba(248,220,178,${alpha * 0.7})`
-      ctx.lineWidth = 1.2 + (s % 3) * 0.7
+    // Delicate soft oak wood grain fibers
+    for (let s = 0; s < 50; s++) {
+      const sy = y0 + (s / 50) * plankH
+      const alpha = 0.025 + ((s * 29 + row * 17) % 9) * 0.007
+      ctx.strokeStyle = s % 3 === 0 ? `rgba(148,108,68,${alpha})` : `rgba(255,240,214,${alpha * 0.75})`
+      ctx.lineWidth = 1.2 + (s % 3) * 0.6
       ctx.beginPath()
       ctx.moveTo(0, sy)
       for (let x = 0; x <= W; x += 64) {
-        const wave = Math.sin(x * 0.012 + row * 2.1 + s * 0.4) * 2.6
+        const wave = Math.sin(x * 0.012 + row * 2.1 + s * 0.4) * 2.4
         ctx.lineTo(x, sy + wave)
       }
       ctx.stroke()
     }
 
-    // Subtle wood knot
+    // Subtle soft wood knot
     if (row % 2 === 0) {
       const kx = (offset + 240 + row * 71) % W
       const ky = y0 + plankH * (0.35 + (row % 3) * 0.16)
       const grad = ctx.createRadialGradient(kx, ky, 1, kx, ky, 16)
-      grad.addColorStop(0, 'rgba(112,72,38,0.38)')
-      grad.addColorStop(0.5, 'rgba(145,98,55,0.18)')
-      grad.addColorStop(1, 'rgba(145,98,55,0)')
+      grad.addColorStop(0, 'rgba(155,112,72,0.22)')
+      grad.addColorStop(0.5, 'rgba(176,134,90,0.10)')
+      grad.addColorStop(1, 'rgba(176,134,90,0)')
       ctx.fillStyle = grad
       ctx.beginPath()
       ctx.ellipse(kx, ky, 22, 8, 0.05, 0, Math.PI * 2)
       ctx.fill()
     }
 
-    // Horizontal plank bevel seam
-    ctx.fillStyle = 'rgba(98,62,32,0.35)'
-    ctx.fillRect(0, y0, W, 2.2)
-    ctx.fillStyle = 'rgba(255,236,204,0.22)'
-    ctx.fillRect(0, y0 + 2.2, W, 1.5)
+    // Soft muted honey-oak plank seams (NO harsh black lines!)
+    ctx.fillStyle = 'rgba(142,102,64,0.20)'
+    ctx.fillRect(0, y0, W, 1.8)
+    ctx.fillStyle = 'rgba(255,244,224,0.26)'
+    ctx.fillRect(0, y0 + 1.8, W, 1.2)
 
-    // Vertical end-butt joints
     for (const jx of joints) {
-      ctx.fillStyle = 'rgba(98,62,32,0.30)'
-      ctx.fillRect(jx, y0, 2, plankH)
+      ctx.fillStyle = 'rgba(142,102,64,0.16)'
+      ctx.fillRect(jx, y0, 1.8, plankH)
     }
   }
 
@@ -208,6 +207,7 @@ uniform float uTime;
 uniform vec3 uPetPos;
 uniform float uPetYaw;
 uniform float uPetSit;
+uniform vec4 uPawShadow[4]; // xz = world paw position, y = unused, w = contact strength (0..1)
 uniform vec3 uSunColor;
 uniform vec3 uFogColor;
 uniform float uDappleStrength;
@@ -230,10 +230,10 @@ float leafPattern(vec2 p, float t) {
 void main() {
   vec3 oak = texture2D(uOakTex, vWorldPos.xz * 0.42).rgb;
 
-  // Warm sunlit window patches + gentle swaying garden leaf shadows!
+  // Warm sunlit window patches + gentle swaying garden leaf shadows (true linear space!)
   float dapple = leafPattern(vWorldPos.xz + vec2(0.4, -0.3), uTime);
   float sunPool = smoothstep(2.8, 0.35, length(vWorldPos.xz - vec2(0.15, 0.1)));
-  vec3 lightCol = mix(vec3(0.76, 0.68, 0.62), uSunColor * 1.18, mix(0.45, dapple, uDappleStrength) * (0.45 + 0.55 * sunPool));
+  vec3 lightCol = mix(vec3(0.52, 0.44, 0.38), uSunColor * 1.15, mix(0.45, dapple, uDappleStrength) * (0.48 + 0.52 * sunPool));
   vec3 col = oak * lightCol;
 
   // Subtle dance spotlight warm glow on floor beneath pet
@@ -246,19 +246,29 @@ void main() {
   // Soft realistic contact + directional pet shadow right under the moving/walking pet!
   vec2 rel = vWorldPos.xz - uPetPos.xz;
   float c = cos(uPetYaw), s = sin(uPetYaw);
-  // Rotate into pet's local XZ frame (+X forward, +Z left)
   vec2 local = vec2(rel.x * c - rel.y * s, rel.x * s + rel.y * c);
-  vec2 contactRadii = mix(vec2(0.24, 0.13), vec2(0.18, 0.14), uPetSit);
-  float dContact = length(local / contactRadii);
-  float contactShadow = exp(-dContact * dContact * 2.15) * 0.52;
+  vec2 contactRadii = mix(vec2(0.18, 0.11), vec2(0.15, 0.12), uPetSit);
+  float dContact = length((local - vec2(-0.02 * uPetSit, 0.0)) / contactRadii);
+  float contactShadow = exp(-dContact * dContact * 2.1) * mix(0.26, 0.46, uPetSit);
+
+  // Crisp grounded 4-paw contact shadows directly beneath each paw touching the wooden floor!
+  float pawShadow = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float pw = uPawShadow[i].w;
+    if (pw > 0.01) {
+      vec2 pd = vWorldPos.xz - uPawShadow[i].xz;
+      float ps = exp(-dot(pd, pd) / (0.044 * 0.044)) * 0.48 * pw;
+      pawShadow = max(pawShadow, ps);
+    }
+  }
 
   // Longer softer sunlight cast shadow offset away from window
-  vec2 castRel = vWorldPos.xz - (uPetPos.xz + vec2(-0.14, -0.09));
+  vec2 castRel = vWorldPos.xz - (uPetPos.xz + vec2(-0.15, -0.10));
   vec2 castLocal = vec2(castRel.x * c - castRel.y * s, castRel.x * s + castRel.y * c);
-  float dCast = length(castLocal / vec2(0.32, 0.20));
-  float castShadow = exp(-dCast * dCast * 1.65) * 0.24;
+  float dCast = length(castLocal / vec2(0.30, 0.19));
+  float castShadow = exp(-dCast * dCast * 1.65) * 0.20;
 
-  col *= (1.0 - contactShadow) * (1.0 - castShadow);
+  col *= (1.0 - contactShadow) * (1.0 - pawShadow) * (1.0 - castShadow);
 
   // Cute golden pawprint target ripple when user clicks floor in Walk mode!
   if (uRippleAge >= 0.0 && uRippleAge < 1.6) {
@@ -266,7 +276,7 @@ void main() {
     float ringR = 0.03 + uRippleAge * 0.22;
     float ring = exp(-pow((rd - ringR) * 28.0, 2.0)) * (1.0 - uRippleAge / 1.6);
     float dotC = exp(-rd * rd * 420.0) * (1.0 - uRippleAge / 1.6);
-    col = mix(col, vec3(1.0, 0.86, 0.54), clamp((ring + dotC) * 0.85, 0.0, 0.9));
+    col = mix(col, vec3(1.0, 0.78, 0.36), clamp((ring + dotC) * 0.85, 0.0, 0.9));
   }
 
   // Soft distance vignette into warm room horizon
@@ -278,6 +288,8 @@ void main() {
     col = floor(col * 22.0 + 0.5) / 22.0;
   }
   gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `
 
@@ -305,29 +317,33 @@ varying vec3 vWorldPos;
 varying vec3 vNorm;
 
 void main() {
-  // Soft undulating tree-leaf bokeh shadows projected onto the warm plaster wall!
-  vec2 p = vWorldPos.xy * 1.35 + vWorldPos.zy * 0.65;
-  float sway = sin(uTime * 0.55 + p.y * 1.5) * 0.09;
-  float l1 = sin((p.x + sway) * 3.4 + cos(p.y * 2.9)) * cos(p.y * 3.1 - sin((p.x - sway) * 2.6));
-  float l2 = sin((p.x + p.y) * 5.2 - uTime * 0.25) * cos((p.x - p.y) * 4.3);
-  float dapple = smoothstep(-0.22, 0.52, l1 * 0.65 + l2 * 0.35);
+  // Dreamy Niannian soft-focus botanical garden foliage shadows cast diagonally across the sunlit cream wall!
+  float theta = atan(vWorldPos.z, vWorldPos.x);
+  vec2 wp = vec2(theta * 3.1, vWorldPos.y * 1.45);
+  // Diagonal sunlit branch & leaf bokeh clusters swaying gently in afternoon breeze
+  float sway = sin(uTime * 0.55 + wp.y * 1.4) * 0.06;
+  vec2 d1 = vec2((wp.x + sway) * 0.85 + wp.y * 0.55, wp.y * 0.85 - (wp.x + sway) * 0.55);
+  float leavesA = sin(d1.x * 2.8 + cos(d1.y * 2.4)) * cos(d1.y * 3.1 + sin(d1.x * 2.2));
+  float leavesB = sin((d1.x - d1.y) * 4.6 + uTime * 0.18) * cos((d1.x + d1.y * 1.3) * 3.8);
+  float branch = smoothstep(0.55, 0.92, sin(d1.y * 2.2 + sin(d1.x * 1.3) * 0.6));
+  float dapple = smoothstep(-0.35, 0.35, leavesA * 0.58 + leavesB * 0.32 - branch * 0.25);
 
   float heightGrad = smoothstep(0.0, 2.2, vWorldPos.y);
-  vec3 base = uWallColor * mix(0.84, 1.06, heightGrad);
-  // Warm plaster dappled sun patches
-  vec3 sunlit = base * mix(vec3(0.80, 0.72, 0.66), uSunColor * 1.15, mix(0.45, dapple, uDappleStrength));
+  vec3 base = uWallColor * mix(0.68, 0.88, heightGrad);
+  vec3 sunlit = base * mix(vec3(0.66, 0.56, 0.48), uSunColor * 1.06, mix(0.45, dapple, uDappleStrength));
 
-  // Subtle ambient occlusion near floor baseboard
-  float baseAO = mix(0.76, 1.0, smoothstep(0.0, 0.35, vWorldPos.y));
+  float baseAO = mix(0.80, 1.0, smoothstep(0.0, 0.32, vWorldPos.y));
   vec3 col = sunlit * baseAO;
 
   float dist = length(vWorldPos.xz);
-  col = mix(col, uFogColor, smoothstep(3.2, 6.0, dist) * 0.65);
+  col = mix(col, uFogColor * 0.82, smoothstep(3.8, 6.4, dist) * 0.30);
 
   if (uRetro > 0.5) {
     col = floor(col * 20.0 + 0.5) / 20.0;
   }
   gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }
 `
 
@@ -381,6 +397,14 @@ export class CozySunRoom {
         uPetPos: { value: new THREE.Vector3() },
         uPetYaw: { value: 0 },
         uPetSit: { value: 1 },
+        uPawShadow: {
+          value: [
+            new THREE.Vector4(0.09, 0, 0.035, 1),
+            new THREE.Vector4(0.09, 0, -0.035, 1),
+            new THREE.Vector4(-0.09, 0, 0.035, 1),
+            new THREE.Vector4(-0.09, 0, -0.035, 1)
+          ]
+        },
         uSunColor: { value: new THREE.Color(theme.sunColor) },
         uFogColor: { value: new THREE.Color(theme.fogColor) },
         uDappleStrength: { value: 1.0 },
@@ -415,47 +439,49 @@ export class CozySunRoom {
     wallCylinder.position.y = 1.65
     this.group.add(wallCylinder)
 
-    // Warm wooden baseboard molding along the bottom of the wall
+    // Soft cream baseboard molding blending seamlessly with warm sunlit plaster
     const baseboard = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.50, 3.50, 0.14, 48, 1, true),
-      new THREE.MeshStandardMaterial({ color: '#b78a5d', roughness: 0.72, side: THREE.BackSide })
+      new THREE.CylinderGeometry(3.50, 3.50, 0.11, 48, 1, true),
+      new THREE.MeshStandardMaterial({ color: '#e5d4be', roughness: 0.78, side: THREE.BackSide })
     )
-    baseboard.position.y = 0.07
+    baseboard.position.y = 0.055
     this.group.add(baseboard)
 
-    // 3. Sunlit Window Frame & Gently Fluttering Sheer Linen Curtain (left-back side like Niannian!)
+    // 3. Soft Airy Sunlit Sheer Curtain & Window Glow tucked on the far-left edge (Niannian signature framing!)
     const windowGroup = new THREE.Group()
-    windowGroup.position.set(-1.95, 1.15, -1.95)
-    windowGroup.rotation.y = Math.PI * 0.25
+    windowGroup.position.set(-3.32, 1.22, 0.35)
+    windowGroup.rotation.y = Math.PI * 0.44
 
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#be8a58', roughness: 0.65 })
-    const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.3, 0.08), woodMat)
-    frameL.position.x = -0.85
-    const frameR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.3, 0.08), woodMat)
-    frameR.position.x = 0.85
-    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.08, 0.1), woodMat)
-    frameTop.position.y = 1.12
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#e5d4be', roughness: 0.78 })
+    const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.45, 0.05), woodMat)
+    frameL.position.x = -0.92
+    const frameR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.45, 0.05), woodMat)
+    frameR.position.x = 0.92
+    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(1.90, 0.06, 0.06), woodMat)
+    frameTop.position.y = 1.20
     const brightGlass = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.66, 2.2),
-      new THREE.MeshBasicMaterial({ color: '#fff8e8' })
+      new THREE.PlaneGeometry(1.80, 2.38),
+      new THREE.MeshBasicMaterial({ color: '#fffbf0' })
     )
     brightGlass.position.z = -0.04
     windowGroup.add(brightGlass, frameL, frameR, frameTop)
 
-    // Soft sheer pleated curtain that sways gently in the breeze
-    const curtainGeo = new THREE.PlaneGeometry(1.65, 2.25, 22, 16)
+    // Soft sheer pleated white linen curtain that sways gently in warm afternoon breeze
+    const curtainGeo = new THREE.PlaneGeometry(1.88, 2.42, 26, 16)
     const posAttr = curtainGeo.attributes.position as THREE.BufferAttribute
     for (let i = 0; i < posAttr.count; i++) {
       const x = posAttr.getX(i)
-      posAttr.setZ(i, Math.sin(x * 16.0) * 0.045 + 0.05)
+      posAttr.setZ(i, Math.sin(x * 15.0) * 0.055 + 0.06)
     }
     curtainGeo.computeVertexNormals()
     this.curtainGeoBase = new Float32Array(posAttr.array)
     const curtainMat = new THREE.MeshStandardMaterial({
-      color: '#fffbf2',
-      roughness: 0.9,
+      color: '#fffdf7',
+      emissive: '#fff4dd',
+      emissiveIntensity: 0.35,
+      roughness: 0.92,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.88,
       side: THREE.DoubleSide
     })
     this.curtainMesh = new THREE.Mesh(curtainGeo, curtainMat)
@@ -464,7 +490,7 @@ export class CozySunRoom {
   }
 
   private buildProps() {
-    // 1. Cozy braided round rug (adds rich visual motion reference when cat walks!)
+    // 1. Cozy braided round rug tucked gently off to the back-left (adds visual ground reference when cat walks!)
     const rugGeo = new THREE.CircleGeometry(0.68, 48)
     rugGeo.rotateX(-Math.PI * 0.5)
     const rugMat = new THREE.MeshStandardMaterial({
@@ -473,7 +499,7 @@ export class CozySunRoom {
       roughness: 0.95
     })
     const rug = new THREE.Mesh(rugGeo, rugMat)
-    rug.position.set(-0.55, 0.0025, 0.35)
+    rug.position.set(-1.32, 0.0025, 0.95)
     this.group.add(rug)
 
     // 2. Plush cozy cat bed cushion in back-right corner
@@ -540,7 +566,7 @@ export class CozySunRoom {
       new THREE.SphereGeometry(0.048, 20, 16),
       new THREE.MeshStandardMaterial({ color: '#e68369', roughness: 0.88 })
     )
-    this.toyBall.position.set(0.76, 0.048, 0.58)
+    this.toyBall.position.set(1.05, 0.048, 0.85)
     this.group.add(this.toyBall)
   }
 
@@ -631,12 +657,17 @@ export class CozySunRoom {
     sitBlend: number,
     danceGlow: number,
     danceColor: string,
-    beatPulse: number
+    beatPulse: number,
+    pawWorld?: THREE.Vector4[]
   ) {
     this.floorMat.uniforms.uTime.value = time
     this.floorMat.uniforms.uPetPos.value.copy(petPos)
     this.floorMat.uniforms.uPetYaw.value = petYaw
     this.floorMat.uniforms.uPetSit.value = sitBlend
+    if (pawWorld) {
+      const arr = this.floorMat.uniforms.uPawShadow.value as THREE.Vector4[]
+      for (let i = 0; i < 4; i++) arr[i].copy(pawWorld[i])
+    }
     this.floorMat.uniforms.uDanceGlow.value = danceGlow
     this.floorMat.uniforms.uDanceColor.value.set(danceColor)
 

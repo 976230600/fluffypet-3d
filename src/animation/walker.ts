@@ -25,6 +25,7 @@ export class PetWalker {
   private target = new THREE.Vector3(0.75, 0, 0.35)
   private pauseTimer = 0
   private hasUserTarget = false
+  private desiredIdleHeading: number | null = null
   private roomRadiusX = 1.28
   private roomRadiusZ = 0.98
   private waypointIndex = 0
@@ -62,9 +63,22 @@ export class PetWalker {
     this.hasUserTarget = false
   }
 
+  faceToward(worldX: number, worldZ: number, angleOffset = 0.42) {
+    const dx = worldX - this.pos.x
+    const dz = worldZ - this.pos.z
+    if (hypot(dx, dz) > 0.05) {
+      const toCam = atan2(-dz, dx)
+      // Only turn if facing away from viewer so normal Sit/Loaf/Stand clicks stay steady
+      if (Math.abs(wrapAngle(toCam - this.heading)) > 1.15) {
+        this.desiredIdleHeading = wrapAngle(toCam + angleOffset)
+      }
+    }
+  }
+
   resetToCenter() {
     this.pos.set(0, 0, 0)
     this.heading = 0
+    this.desiredIdleHeading = null
     this.speed = 0
     this.normalizedSpeed = 0
     this.turnRate = 0
@@ -84,8 +98,18 @@ export class PetWalker {
         const strideLen = 0.078 * legScale
         this.walkPhase = (this.walkPhase + (this.speed * dt) / (strideLen * 3.333)) % 1
       }
+      if (this.desiredIdleHeading !== null) {
+        const diff = wrapAngle(this.desiredIdleHeading - this.heading)
+        if (Math.abs(diff) < 0.01) {
+          this.heading = this.desiredIdleHeading
+          this.desiredIdleHeading = null
+        } else {
+          this.heading = wrapAngle(this.heading + diff * (1 - Math.exp(-5.5 * dt)))
+        }
+      }
       return
     }
+    this.desiredIdleHeading = null
 
     const dx = this.target.x - this.pos.x
     const dz = this.target.z - this.pos.z
