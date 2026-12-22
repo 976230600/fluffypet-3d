@@ -9,7 +9,7 @@ export const PRESET_PETS: PetProfile[] = [
     morph: {
       coatStyle: 'dango', frame: 'adult', earStyle: 'cat', earScale: 1, muzzleLength: 1,
       chonkiness: 1.08, legLength: 1, tailLength: 1, tailFluff: 1.24,
-      furLength: 1.09, furSoftness: 1.21, eyeColor: '#97a67c', noseColor: '#e38c80',
+      furLength: 1.09, furSoftness: 1.21, eyeColor: '#94b69a', noseColor: '#b9736b',
       pawPadColor: '#f39b92', innerEarColor: '#e4a593', whiskerColor: '#fff5de'
     }
   },

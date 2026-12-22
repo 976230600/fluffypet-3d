@@ -118,24 +118,26 @@ test('Dango is one closed adult surface with rigid, symmetric eyes and attached 
   assert.equal(paired,1)
   const aspect=faceWidth/(crown-chin)
   console.log({aspect,headHeight:crown-chin,earHeight:earTip-rig.earL[1],tufts})
-  assert.ok(faceWidth>=.114 && faceWidth<=.123 && crown-chin>=.093 && crown-chin<=.098)
-  assert.ok(aspect>=1.18 && aspect<=1.30)
+  assert.ok(faceWidth>=.120 && faceWidth<=.123 && crown-chin>=.092 && crown-chin<=.097)
+  assert.ok(aspect>=1.32 && aspect<=1.42)
   assert.ok(earTip-rig.earL[1]>=.045 && earTip-rig.earL[1]<=.048 && tufts>100)
   assert.ok(rig.earL[0]>=.152 && rig.earL[0]<=.156)
   assert.ok(face.corneaDepth>=.0028 && face.corneaDepth<=.0035)
   assert.ok(face.orbitAngle>=Math.PI*10/180 && face.orbitAngle<=Math.PI*13/180)
-  assert.ok(faceWidth/chestWidth>=.85 && faceWidth/chestWidth<=.89)
+  assert.ok(faceWidth/chestWidth>=.88 && faceWidth/chestWidth<=.90)
   assert.ok(shoulder>=.245 && shoulder<=.265 && belly>=.1 && belly<=.12)
   assert.ok(torso>=.20 && torso<=.225 && tail>=.27 && tail<=.31)
   assert.ok(projection>=.018 && projection<=.021)
-  assert.ok(rx>=.0118 && rx<=.0124 && ry>=.0088 && ry<=.0094)
-  assert.ok(rx/ry>=1.27 && rx/ry<=1.35)
+  assert.ok(rx>=.0102 && rx<=.0108 && ry>=.0071 && ry<=.0078)
+  assert.ok(rx/ry>=1.38 && rx/ry<=1.48)
   const degrees=Math.atan(tilt*ry/rx)*180/Math.PI
   console.log({degrees,front,rear})
-  assert.ok(degrees>=9 && degrees<=11)
+  assert.ok(degrees>=9.5 && degrees<=10.2)
   assert.ok(front<.164,'Shoulder should not project beyond the forelegs')
   const spacing = (face.eyeL[2]-face.eyeR[2])/faceWidth
-  assert.ok(spacing > .35 && spacing < .415)
+  assert.ok(spacing > .38 && spacing < .415)
+  const bridge=(face.eyeL[2]-face.eyeR[2])/(2*rx)-1
+  assert.ok(bridge>=1.15 && bridge<=1.35 && face.eyeL[2]>=.0245 && face.eyeL[2]<=.0265)
 })
 
 test('Dango keeps head and torso supported on either flank throughout the resting roll', async () => {
@@ -388,8 +390,8 @@ test('Dango adult sitting proportions, roll contacts and dance support', async (
   }
   const sit=measure()
   // Measure the seated head without ears and full silhouette including ears.
-  assert.ok(sit.top>.349 && sit.top<.365 && sit.crown-sit.chin>=.093 && sit.crown-sit.chin<=.098)
-  assert.ok(sit.ratio>=3.55 && sit.ratio<=3.8)
+  assert.ok(sit.top>.349 && sit.top<.365 && sit.crown-sit.chin>=.092 && sit.crown-sit.chin<=.098)
+  assert.ok(sit.ratio>=3.55 && sit.ratio<=3.85)
   assert.ok(sit.low.slice(3).every(y=>Math.abs(y)<.003))
   assert.ok(Math.abs(sit.low[2])<.004)
   console.log('Sit',sit)
@@ -511,7 +513,7 @@ test('Dango has a domed crown, tapered lower cheeks and streamlined hindquarters
   const half=h=>extent(2,(x,y)=>x>.136 && Math.abs(y-h)<.0018)
   const cheek=half(.270), chin=half(.245), temple=half(.29)
   const muzzle=extent(2,(x,y)=>x>.222 && y>.243 && y<.263)
-  assert.ok(arch>2.5 && arch<7.5 && muzzle<24)
+  assert.ok(arch>2.5 && arch<7.5 && muzzle>=23.5 && muzzle<=26.5)
   assert.ok(cheek-chin>9 && cheek-temple>3.5 && cheek-temple<9)
   assert.ok(half(.26)>half(.25) && half(.28)>half(.29))
   const span=(l,r)=>2*extent(2,(x,y)=>x>l && x<r && y>.125 && y<.218)
@@ -522,6 +524,34 @@ test('Dango has a domed crown, tapered lower cheeks and streamlined hindquarters
     assert.ok(Math.abs(leg[3][2]-leg[2][2])<.0005)
   }
   console.log({arch,cheek,chin,temple,muzzle,hip,waist,shoulder})
+})
+
+test('Dango has three staggered whisker rows anchored on each cheek and rotated pinnae',async()=>{
+  const {surface:s}=await adultFixture()
+  const {follicles,earYaw,noseSize}=s.face
+  const extraYaw=(earYaw-Math.atan(.55))*180/Math.PI
+  assert.ok(extraYaw>=8 && extraYaw<=12)
+  assert.ok(noseSize[0]>=.013 && noseSize[0]<=.015 && noseSize[1]>=.008 && noseSize[1]<=.009)
+  assert.equal(follicles.length,12)
+  const a=new Vector3(),b=new Vector3(),c=new Vector3(),hit=new Vector3()
+  let error=0
+  for(const [i,[x,y,z]] of follicles.entries()){
+    if(i%4)assert.ok(z>follicles[i-1][2]+.003)
+    if(i>3)assert.ok(y<follicles[i-4][1]-.002)
+    const ray=new Ray(new Vector3(.27,y,z),new Vector3(-1,0,0))
+    let front=-Infinity
+    for(let k=0;k<s.indices.length;k+=3){
+      const idx=s.indices[k]*3
+      if(s.positions[idx]<.20)continue
+      a.fromArray(s.positions,idx)
+      b.fromArray(s.positions,s.indices[k+1]*3)
+      c.fromArray(s.positions,s.indices[k+2]*3)
+      if(ray.intersectTriangle(a,b,c,false,hit))front=Math.max(front,hit.x)
+    }
+    error=Math.max(error,Math.abs(x-front))
+  }
+  console.log({extraYaw,rootErrorMm:1000*error})
+  assert.ok(error<.00045)
 })
 
 test('All twenty pad domes meet the floor and rise at least 2.5 mm above the surrounding web',async()=>{
@@ -615,7 +645,8 @@ test('Pelvis, sacrum and all six caudal segments remain connected through poses,
     for(let i=0;i<400;i++){pose.dance=dance.step(dt,bpm);verify()}
   }
   console.log({frames,maxGapMm:maxGap*1000,maxRootAngle,maxTwist})
-  assert.ok(maxGap<1e-10 && maxRootAngle<.18 && maxTwist<.001)
+  assert.equal(frames,3242)
+  assert.ok(maxGap*1000<1e-10 && maxRootAngle<.18 && maxTwist<.001)
 })
 
 test('Folded forearms have no isolated ventral spike and the rear paws stay tucked symmetrically',async()=>{

@@ -199,7 +199,7 @@ def paint_coat(p, face):
     crown = sin(.37*(a+.18*(y-272)+.51*ripple))
     brow = smooth(281,299,y)*(1-smooth(34,51,a))
     cheek = sin(.45*(y-.22*a+ripple*.58))
-    stripes = .47*brow*smooth(.05,1,crown)+.17*smooth(30,44,a)*cheek
+    stripes = .18*brow*smooth(.05,1,crown)+.105*smooth(30,44,a)*cheek
     crest = z+14-.49*(y-295)+6*sin(.084*(y-273))+.85*ripple
     warm = (1-smooth(9,21,np.abs(crest)+.08*(y-295)))*smooth(257,283,y-.23*z+ripple)
     stroke = y+.17*z+.25*(x-174)+.67*fringe
@@ -208,34 +208,46 @@ def paint_coat(p, face):
     warm = np.maximum(warm,smooth(296,327,y+ripple)*smooth(-54,-24,-z+ripple)*.48)
     mask = blend(smoke*1.29,apricot,warm)*(1-stripes+.12*sin(.13*z+.08*x+.02*y))[:,None]
     bridge = np.abs(z-1.6*sin(.123*y)+.33*ripple-.115*(y-274))
-    blaze = 1-smooth(2.4,8.2,bridge+.234*(y-280))
+    blaze = (1-smooth(3.9,12.6,bridge+.183*(y-280)))*(1-smooth(276,296,y))
     falloff = 1-smooth(173,205,x)
-    muzzle = 1-smooth(255-9*falloff,269+6*falloff,
+    muzzle = 1-smooth(257-11*falloff,272+3*falloff,
                       y+.26*a+.049*z+ripple*.62+falloff*(.18*(175-x)+.75*fringe))
     throat = (1-smooth(230,269,y+.24*(x-172)+.56*fringe))*smooth(111,144,x)*(1-smooth(182,206,x))
-    mask = blend(mask,snow,np.maximum(np.maximum(muzzle,.74*throat),blaze*smooth(175,208,x)))
-    brow_light = np.exp(-((y-291-.17*(a-22))/4.5)**2)
+    mask = blend(mask,snow,np.maximum(np.maximum(muzzle,.74*throat),blaze*smooth(175,208,x)*.78))
+    brow_light = np.exp(-((y-291-.174*(a-24.8))/4.5)**2)
     mask *= (1+.31*brow_light*smooth(192,213,x))[:,None]
     front = smooth(186,211,x)
-    eyes = np.hypot((a-21.6)/12,(y-280.5-.172*(a-21.6))/9.23)
-    mask = blend(mask,snow,.14*front*np.exp(-((eyes-1.21)/.38)**2))
-    outer = smooth(30,39,a)*(1-smooth(51,60,a))
-    pencil = y-280-.18*(a-32)+.61*ripple
-    mask *= (1-.22*outer*(np.exp(-.11*pencil**2)+.78*np.exp(-.19*(pencil+9)**2)))[:,None]
-    marking = a-np.abs(11-.48*(y-305))+.39*ripple
-    bridge_m = y-297-.74*a+.53*ripple
-    ink = np.maximum(np.exp(-.17*marking**2),np.exp(-.19*bridge_m**2))
-    mask *= (1-.26*ink*smooth(291,300,y)*(1-smooth(310,319,y))*smooth(158,187,x))[:,None]
+    vert=(y-281.55-.174*(a-24.8))/7.48
+    eyes=np.hypot((a-24.8)/10.72,vert)
+    grain=.47*ripple+.26*sin(.88*a+.25*y+.4*x)
+    ring=np.exp(-((eyes-1.23+.028*grain)/.32)**2)
+    mask=blend(mask,np.array([.93,.835,.68]),(.26-.13*np.clip(vert,-1,1))*front*ring)
+    side=(a-34)+.36*(209-x)
+    upper=y-284-(side*.14-.017*side**2)+grain
+    lower=y-270+.30*(a-34)-.008*side**2+.95*grain
+    ink1=np.exp(-.18*upper**2)*smooth(30,37,a)
+    ink2=np.exp(-.18*lower**2)*smooth(23,39,a)
+    stripe_ink=np.maximum(.86*ink1,.71*ink2)*smooth(152,186,x)*(.94+.06*sin(.53*x+grain))
+    spread=smooth(294,324,y)
+    stem=a-7.6-4.6*spread+.91*grain
+    branch=a-18.1-6.5*spread+.88*grain
+    arch=y-306+.91*np.abs(a-9.4)+.84*grain
+    m=np.maximum(np.exp(-.15*stem**2)*smooth(297,311,y+grain),
+                 np.exp(-.135*branch**2)*smooth(292,304,y+grain))
+    m=np.maximum(m,.62*np.exp(-.059*arch**2)*(1-smooth(12,17,a)))
+    m=np.maximum(m,.36*np.exp(-.43*(a-.31*grain)**2)*smooth(292,308,y))
+    m*=smooth(291,302,y+grain)*smooth(154,193,x)*(.91+.09*sin(.31*y+grain))
+    mask=blend(mask,np.array([.034,.025,.021]),np.maximum(stripe_ink,.83*m))
     high, gap, spread, base = face['pinna']
     h = np.clip((y-300)/high,0,1)
     seat = 1-smooth(271,310,y)
     dz = a-gap-spread*h+15*seat
-    across = dz/(4.4+(base-4.4)*(1-h**.96))
-    plane = x-153-5.8*h+.55*dz-5*seat
-    mid = 9.46*(1-h**1.35)*(np.minimum(1,across*across)-.57)
+    across = dz/(2.35+(base-2.35)*(1-h**.96))
+    plane = x-153-5.8*h+.81*dz-5*seat
+    mid = 9.15*(1-h**1.35)*(np.minimum(1,across*across)-.57)
     cup = ((1-smooth(.64,.96,np.abs(across+.02)))*smooth(303,315,y)*
            (1-smooth(289+high,296+high,y))*smooth(.15,2.85,plane-mid)*(1-smooth(169,182,x)))
-    inner = blend(np.array([.31,.144,.138]),np.array([.87,.49,.435]),h)
+    inner = blend(np.array([.264,.175,.154]),np.array([.69,.454,.386]),h)
     lip_shade = np.exp(-((np.abs(across)-.78)/.17)**2)
     inner *= (.78+.22*h-.17*lip_shade-.12*sin(.49*y+.35*dz)*(1-h))[:,None]
     mask = blend(mask,inner,cup)
@@ -256,52 +268,70 @@ def paint_face(mesh, p, rig, face):
     v = (y-y0) / ry + np.sign(z0)*tilt*u
     outward = -np.sign(z0)*u
     corner = smooth(.46,1,-outward)
-    gap = np.maximum(0,1-u*u)**.625*(1-.22*corner)
-    v += .068*corner
-    top = .827*gap*(1-.155*outward)-v
-    edge = np.maximum(np.abs(u)-1,np.maximum(-top,-gap*(.962+.093*outward)-v))
+    gap = np.maximum(0,1-u*u)**.684*(1-.165*corner)
+    v += .088*corner
+    top = .902*gap*(1-.148*outward)-v
+    edge = np.maximum(np.abs(u)-1,np.maximum(-top,-gap*(.975+.082*outward)-v))
     v = (y-y0)/rx
     u -= .036*np.sign(z0)
     radial = np.hypot(u,v)
     angle = np.arctan2(v,u)+.025*np.sin(12*radial-8*u)+.015*np.sin(32*radial+4*v)
     fibres = np.sin(79*angle+radial*4)+.7*np.sin(119*angle-radial*10)+.53*np.sin(186*angle+4*radial)
-    pupil = np.abs(u/.385)**1.78+np.abs((v+.031)/.524)**2.12
-    gold = blend(linear((155,165,112)),linear((117,151,121)),smooth(.48,.84,radial))
+    pupil = np.abs(u/.417)**1.78+np.abs((v+.031)/.512)**2.12
+    gold = blend(linear((151,182,150)),linear((113,162,149)),smooth(.48,.84,radial))
     collarette = np.exp(-((np.sqrt(pupil)-1.115-.032*fibres)/.165)**2)
-    iris = blend(gold,linear((182,141,75)),.75*collarette)
-    iris *= ((.70+.075*fibres+.075*np.sin(angle*24+radial*7))*(1-.495*smooth(-.48,.57,v)))[...,None]
-    iris = blend(iris,linear((55,65,41)),smooth(.705,.969,radial))
+    iris = blend(gold,linear((162,162,128)),.75*collarette)
+    iris *= ((.81+.067*fibres+.075*np.sin(angle*24+radial*7))*(1-.495*smooth(-.48,.57,v)))[...,None]
+    iris = blend(iris,linear((46,64,57)),smooth(.705,.969,radial))
     caustic = np.exp(-79*(np.hypot(u-.102,v+.018)-.677)**2)*smooth(.17,.70,-v+.24*u)
-    iris += caustic[...,None]*[.079,.068,.033]
-    iris = blend(linear((8,12,15)),iris,smooth(.88,1.11,pupil))
+    iris += caustic[...,None]*[.061,.068,.042]
+    iris = blend(linear((18,27,28)),iris,smooth(.88,1.11,pupil))
     shade = smooth(.032,.624,top)
-    iris *= (.23+.77*shade)[...,None]
+    iris *= (.38+.62*shade)[...,None]
     g,h = u+.279,v-.273
     g -= .15*h
     upper = np.exp(-(g*g+h*h)*6)
-    iris += (upper*shade)[...,None]*[.052,.066,.076]
-    glint = 1-smooth(.044,.103,np.hypot(g*1.16,h*.85))
+    iris += (upper*shade)[...,None]*[.062,.083,.096]
+    glint = 1-smooth(.032,.093,np.hypot(g*1.16,h*.85))
     glint += .37*(1-smooth(.013,.043,np.hypot(g-.118,h-.041)))
     iris = blend(iris,linear((255,252,237)),glint*smooth(0,.21,top))
-    iris = blend(iris,linear((55,36,27)),smooth(-.116,.034,edge)*(.24+.65*smooth(-.2,.5,v)))
+    iris = blend(iris,linear((55,36,27)),smooth(-.116,.034,edge)*(.24+.65*smooth(-.2,.5,v))*(1-.17*corner))
     eye = 1-smooth(-.019,.047+.018*smooth(-.2,.4,v),edge)
-    # The tapered rose nose sits on the existing raised muzzle.
-    _, ny, nz = face['nose']
-    a = np.abs(z-nz) / .00775
-    b = (y-ny)/.0057
-    d = np.maximum(np.hypot(a,1.55*(b-.117)), .89*a - b*1.04)
-    nose = blend(linear((160, 74, 66)), linear((250,177,164)), smooth(-.55,.41,b))
-    pit = np.hypot((a-.51)*2.9,(b+.06-.46*(a-.52))*5.)
-    nose = blend(nose, linear((81,42,39)), 1-smooth(.45,1.08,pit))
-    w = np.abs(z)*1000
-    dist = (y-ny)*1000
-    lip_curve = dist+11+1.26*np.sin(.337*w)
-    lip = np.exp(-4.7*lip_curve**2)*(1-smooth(4.5,10.8,w))
-    cleft = np.exp(-3.1*w*w)*smooth(-12,-10.6,dist)*(1-smooth(-6,-3,dist))
-    rose = 1-smooth(.91,1.08,d)
-    muzzle = blend(np.array([.17,.108,.082]),nose,rose)
-    mouth = np.maximum(rose, np.maximum(lip*.55,cleft*.69))
+    # Reuse the fitted follicles and the planum profile from dangoMuzzle.
+    w=np.abs(z)*1000
+    dy=y*1000-260
+    def rim(a,b,r):
+        return np.maximum(a,b)+.25*np.maximum(0,r-np.abs(a-b))**2/r
+    roof=dy-3.78+.018*w*w+.27*np.exp(-.34*w*w)
+    wing=w-7.2+.074*(dy-.83)**2
+    bottom=-dy-4.92+.38*w+.049*w*w+.31*np.exp(-.8*(w-3)**2)
+    border=rim(rim(roof,wing,1.55),bottom,1.84)
+    bridge=smooth(.4,3.4,dy)
+    rose=1-smooth(-.22-.17*bridge,.52+.42*bridge,border)
+    delta=w-4.46
+    alar=dy+.32-.48*delta+.125*delta*delta
+    nostril=np.hypot(delta*.456,alar*(.945+.18*delta))
+    nose=linear((185,115,107))*(.67+.265*smooth(-3.9,3.4,dy))[...,None]
+    nose*= (1-.49*np.exp(-3.8*w*w)*(1-smooth(-3,.5,dy)))[...,None]
+    nose=blend(nose,np.array([.094,.052,.038]),(.85-.27*bridge)*smooth(-.82,-.045,border))
+    nose=blend(nose,np.array([.019,.011,.009]),1-smooth(.53,1.13,nostril))
+    nose*=np.random.default_rng(79).uniform(.93,1.07,size=(*dy.shape,1))
+    lip=dy+12.90+1.22*(1-np.exp(-w*w/12))-.28*smooth(5.5,14,w)
+    tail=1-smooth(6.,15.,w)
+    seam=np.exp(-1.81*w*w)*smooth(-13.55,-12.55,dy)*(1-smooth(-5,-3,dy))
+    lips=np.exp(-2.36*lip*lip)*tail
+    shadow=.25*np.exp(-.129*(lip+1)**2)*tail+.24*np.exp(-.023*(dy+19)**2-.0031*w*w)
+    pores=np.zeros_like(w)
+    for i,(_,fy,fz) in enumerate(face['follicles']):
+        dz=w-1000*fz
+        pores=np.maximum(pores,(.88+.12*np.cos(5*i))*np.exp(-.83*dz**2-1.44*(y*1000-fy*1000-.23*dz)**2))
+    muzzle=blend(np.array([.103,.067,.05]),nose,rose)
+    mouth=np.maximum.reduce([rose,.648*pores,.55*lips,.74*seam,shadow,(.23-.085*bridge)*np.exp(-.53*border**2)])
+    # Keep the exponentially small tails of the muzzle mask off the
+    # forehead, including when Blender converts packed float pixels.
+    mouth *= 1-smooth(8.,11.,dy)
     alpha = np.maximum(eye, mouth)
+    alpha[alpha<1.e-6]=0.
     pixels = np.concatenate([blend(muzzle, iris, eye)[...,:3],alpha[...,None]],axis=-1)
     image = bpy.data.images.new('Dango | Eye and nose paint', size, size, alpha=True, float_buffer=True)
     image.colorspace_settings.name = 'Linear Rec.709'
@@ -611,14 +641,14 @@ def whiskers(collection, rig, face):
     mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'].default_value = (.88,.80,.64,1)
     curves.materials.append(mat)
     hairs = create_object(collection, 'Dango | Whiskers', curves)
-    for side, key in [(1,'whiskerL'), (-1,'whiskerR')]:
-        for i in range(9):
-            u = i/8
-            phase = np.sin(i*4.39+side*.74)
-            root = np.array(face[key])+[-.004-.0013*(i%3),.005-.009*u,side*(.0029*(i%3)+.001*phase)]
-            length = .054+.031*np.sin(i*2.09+.61*side)**2+.006*(1-u)
-            guide = root+[.014+.003*phase,.019-.014*u+.003*phase,side*length*.49]
-            tip = root+[-.004-.012*u+.007*phase,.003-.033*u+.005*phase,side*length]
+    for side in (1,-1):
+        for i, (x,y,z) in enumerate(face['follicles']):
+            u=i/(len(face['follicles'])-1)
+            phase=np.sin(i*4.39+side*.74)
+            root=np.array([x-.00038,y,z*side])
+            length=.049+.035*np.sin(i*2.09+.61*side)**2+.011*(1-u)
+            guide=root+[.015+.003*phase,.013-.021*u+.005*phase,side*length*.46]
+            tip=root+[-.008-.012*u+.007*phase,.009-.038*u+.008*phase,side*length]
             mid = .25*(root+2*guide+tip)
             spline = curves.splines.new('BEZIER')
             spline.bezier_points.add(2)
@@ -822,6 +852,38 @@ Portrait studio 在编辑时隐藏。按 F12 可渲染柔光棚拍，灯光与�
 """)
 
 
+def face_study(target,rig):
+    """Match the web portrait without changing the saved full-body camera."""
+    scene=bpy.context.scene
+    center=Vector(blender_coordinates(rig['head']))
+    camera=scene.camera
+    distance=.222*camera.data.lens/camera.data.sensor_width
+    camera.location=center+Vector((0,-distance,.06*distance))
+    camera.rotation_euler=(center-camera.location).to_track_quat('-Z','Y').to_euler()
+    scene.render.resolution_x=1152
+    scene.render.resolution_y=1040
+    # Ease the lifted tail down behind the shoulders for the portrait.
+    # Otherwise the tip lines up exactly between the ears in this view.
+    arm=bpy.data.objects['Dango | Rig']
+    bones=[arm.pose.bones[f'Tail.{i:02}'] for i in range(1,7)]
+    saved=[b.matrix_basis.copy() for b in bones]
+    rim=bpy.data.lights['Studio | Rim']
+    original_power=rim.energy
+    try:
+        for b,angle in zip(bones,(-.26,-.47,-.52,-.38,-.26,-.17)):
+            origin=Matrix.Translation(b.head)
+            b.matrix=origin @ Matrix.Rotation(angle,4,'X') @ origin.inverted() @ b.matrix
+            bpy.context.view_layer.update()
+        rim.energy*=.34
+        scene.render.filepath=str(target.with_name('Blender-face.png'))
+        bpy.ops.render.render(write_still=True)
+    finally:
+        rim.energy=original_power
+        for b,basis in zip(bones,saved):
+            b.matrix_basis=basis
+        bpy.context.view_layer.update()
+
+
 def pad_studies(target, rig):
     """Render the finished paw and the untextured sculpt after saving the studio."""
     scene = bpy.context.scene
@@ -879,6 +941,7 @@ def main():
         scene.cycles.samples=12
         scene.render.resolution_percentage=100
         bpy.ops.render.render(write_still=True)
+        face_study(args.target.resolve(),source[4])
         pad_studies(args.target.resolve(),source[4])
 
 

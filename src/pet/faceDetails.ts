@@ -31,6 +31,7 @@ export class PetFaceAndPaws {
     this.headMount = new THREE.Group()
     this.headMount.matrixAutoUpdate = false
 
+    const roots = this.face.follicles
     const strands: THREE.BufferGeometry[] = []
     const addHair = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, width: number) => {
       const path = new THREE.QuadraticBezierCurve3(a, b, c)
@@ -41,7 +42,7 @@ export class PetFaceAndPaws {
         const t = j / 14
         const axis = path.getPointAt(t)
         for (let k = j * 5; k < j * 5 + 5; k++) {
-          const emergence = THREE.MathUtils.smoothstep(t,0,0.21)
+          const emergence = THREE.MathUtils.smoothstep(t,0,roots ? .061 : .21)
           point.fromBufferAttribute(pos,k).lerp(axis,1 - (1 - 0.92*t*t) * emergence)
           pos.setXYZ(k,point.x,point.y,point.z)
         }
@@ -54,21 +55,20 @@ export class PetFaceAndPaws {
     for (const side of [1, -1]) {
       const pad = side > 0 ? this.face.whiskerL : this.face.whiskerR
       const eye = side > 0 ? this.face.eyeL : this.face.eyeR
-      const count = this.isDog ? 3 : 9
+      const count = this.isDog ? 3 : (roots?.length ?? 9)
       for (let i = 0; i < count; i++) {
         const row = i / (count - 1)
-        if (dango) {
-          // Three staggered rows emerge forward from the whisker cushion.
-          // The short lower vibrissae arc down more steeply at their tips.
-          const fan = .054 + .031 * Math.sin(i*2.09+.61*side)**2 + .006*(1-row)
+        if (roots) {
+          // Root positions are the exact points used by the follicle shader.
+          const [x,y,z] = roots[i]
+          const root = new THREE.Vector3(x-.00038,y,z*side)
           const phase = Math.sin(i*4.39+side*.74)
-          const root = new THREE.Vector3(pad[0]-.004-.0013*(i%3),pad[1]+.005-.009*row,
-            pad[2]+side*(.0029*(i%3)+.001*phase))
-          const curve = root.clone().add(new THREE.Vector3(.014+.003*phase,
-            .019-.014*row+.003*phase,side*fan*.49))
-          const tip = root.clone().add(new THREE.Vector3(-.004-.012*row+.007*phase,
-            .003-.033*row+.005*phase,side*fan))
-          addHair(root,curve,tip,.000197*(.93+.13*phase))
+          const fan = .049 + .035*Math.sin(i*2.09+.61*side)**2 + .011*(1-row)
+          const rise = .013-.021*row+.005*phase
+          const guide = root.clone().add(new THREE.Vector3(.015+.003*phase,rise,side*fan*.46))
+          const tip = root.clone().add(new THREE.Vector3(-.008-.012*row+.007*phase,
+            .009-.038*row+.008*phase,side*fan))
+          addHair(root,guide,tip,.000163*(.93+.18*phase))
           continue
         }
         const fan = length * (0.56 + 0.42 * Math.sin(i*1.79 + 0.55)**2 + 0.03*side)
@@ -92,7 +92,7 @@ export class PetFaceAndPaws {
     }
     const whiskers = new THREE.Mesh(mergeGeometries(strands), new THREE.MeshBasicMaterial({
       color: this.morph.whiskerColor, transparent: true,
-      opacity: this.isDog ? 0.43 : dango ? .53 : .67, depthWrite: false
+      opacity: this.isDog ? 0.43 : dango ? .69 : .67, depthWrite: false
     }))
     for (const g of strands) g.dispose()
     whiskers.renderOrder = 2

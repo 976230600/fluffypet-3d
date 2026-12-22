@@ -30,7 +30,7 @@ button:hover{background:#e9ceae}svg{display:block;margin-top:12px;width:100%}
 </style>
 <main>
 <small>DANGO &nbsp; / &nbsp; MODEL STUDY</small>
-<h1>团子第六版的 100 轮全身拟合记录</h1>
+<h1>团子第八版的 100 轮头部拟合记录</h1>
 <p>拖动滑块，逐轮对照团子的正面和侧面。左图固定为起始网格。后几轮的微调只有零点几毫米，轮廓图上可能看不出差别。</p>
 <section>
 <div class="grid">
@@ -46,7 +46,7 @@ button:hover{background:#e9ceae}svg{display:block;margin-top:12px;width:100%}
 <div class="row"><b>几何目标误差</b><span id="loss"></span></div>
 <p id="checks"></p>
 <details><summary>这一轮怎么选出来的</summary>
-<p>本轮拟合椭圆颅顶、面颊、眼鼻、吻垫、耳廓、肩腰臀和后肢的控制量与表面测点，另检查颈围和跖部半径。脚底由五块掌趾垫构成，使用精细网格复核。对参数逐一做正负扰动，比较两种修改幅度。选择能降低总误差的方案，重建三维网格，检查表面闭合、面朝向、连通性、左右对称和四爪接地。</p>
+<p>保留第六轮的躯干与四肢参数和第七轮的宽眼距与吻垫，本轮微调面颊弧度、眼角与唇线。脚底由五块掌趾垫构成，使用精细网格复核。对参数逐一做正负扰动，比较两种修改幅度。选择能降低总误差的方案，重建三维网格，检查表面闭合、面朝向、连通性、左右对称和四爪接地。</p>
 <p>折线是预设比例和表面位置的加权平方误差。目标依照成年短毛猫的体态设定，用于比较网格轮廓。每轮以 4 毫米间隔取样。最后一轮用相同参数以 1.22 毫米间隔重建，再简化、平滑和绑定，成品有 VERTICES 个顶点和 FACES 个三角面。轮廓为静态无毛站姿。</p>
 </details></section>
 <footer><h2>观察资料</h2>

@@ -1067,7 +1067,7 @@ class FluffyPetApp {
     shade(0, 0, rig.pelvis, 0.082)
     shade(1, 1, rig.spine, 0.08)
     shade(2, 2, rig.chest, 0.082)
-    shade(3, 4, rig.head, rig.modelKey === 'dango' ? 0.055 : 0.069)
+    shade(3, 4, rig.head, rig.modelKey === 'dango' ? 0.058 : 0.069)
     // Project the whole tail chain, including the resting tip.
     for (let i=0;i<=6;i++){
       shade(4+i,8+Math.min(i,5),rig.tail[i],rig.modelKey==='dango' ? .021-.00095*i : .027)

@@ -104,11 +104,11 @@ def check():
     muzzle = 2*max(z[(x>222)&(y>243)&(y<263)])
     dome = crown-max(y[(x>138)&(np.abs(z-22)<1.5)])
     arc = [max(z[(x>136)&(np.abs(y-h)<1.8)]) for h in (245,270,290)]
-    assert dome>2.5 and muzzle<48
+    assert dome>2.5 and 47<=muzzle<=53,(dome,muzzle)
     assert arc[1]-arc[0]>9 and 3.5<arc[1]-arc[2]<9
     assert waist<hips<.96*shoulder
-    assert 114<=width<=123 and 93<=height<=98
-    assert 1.18<=width/height<=1.30 and .85<=width/chest<=.89
+    assert 120<=width<=123 and 92<=height<=97
+    assert 1.32<=width/height<=1.42 and .88<=width/chest<=.90
     # Match these slices to the calipers in the GLB regression suite.
     forehead = [max(x[(np.abs(z)<6)&(np.abs(y-h)<1.8)]) for h in (290,305,315)]
     metatarsus = [np.ptp(z[(x<0)&(z>0)&(np.abs(y-h)<1.4)]) for h in (32,42,52)]
@@ -132,11 +132,17 @@ def check():
         pads[limb]=values
         assert 2.8<=values[0]<=3.5 and all(2.5<=h<=2.8 for h in values[1:]),values
     assert 45<=ear_height<=48 and 18<=projection<=21
-    assert 1.27<=rx/ry<=1.35 and 9<=angle<=11
-    assert 11.8<=rx*1000<=12.4 and 8.8<=ry*1000<=9.4
+    assert 1.38<=rx/ry<=1.48 and 9.5<=angle<=10.2
+    assert 10.2<=rx*1000<=10.8 and 7.1<=ry*1000<=7.8
+    bridge = 2*(eye_z-rx*1000)
+    assert 24.5<=eye_z<=26.5 and 1.15<=bridge/(2000*rx)<=1.35
+    lip = [sculpt.lip_height(w) for w in (0,4,8,12,14)]
+    assert max(lip)-min(lip)<1.3 and 0<lip[3]-lip[2]<.3
+    cheek_y=y[np.argmax(np.where(cheek,z,-np.inf))]
+    assert 258<cheek_y<eye_y-10
     covered = .5*(1-sculpt.LID_CREST*ry/rx)
     assert .15<=covered<=.20
-    assert min(patches)>=10 and max(patches)<=13
+    assert min(patches)>=10 and max(patches)<=13, patches
     assert sym==0 and max(np.abs(feet))==0
     metrics = dict(vertices=len(v),triangles=len(mesh.faces),watertight=bool(mesh.is_watertight),
                    components=int(mesh.body_count),euler=int(mesh.euler_number),symmetry_p99_mm=sym,
@@ -154,6 +160,10 @@ def check():
                    ear_furnishing_vertices=int(np.sum(groom[:,3]<-.1)),
                    pinna_degrees=np.rad2deg(np.arctan(p['earSpread']/(p['earEnd']-sculpt.EAR_Y))),
                    nose_projection_mm=projection,eye_rx_mm=rx*1000,eye_ry_mm=ry*1000,
+                   lip_rest_y_mm=lip,
+                   eye_sep_mm=eye_z,intercanthal_mm=bridge,bridge_to_eye=bridge/(2000*rx),
+                   cheek_apex_y_mm=cheek_y,ear_opening_yaw_deg=np.degrees(face['earYaw']),
+                   nose_size_mm=[1000*t for t in face['noseSize']],follicles_per_side=len(face['follicles']),
                    eye_aspect=rx/ry,eye_degrees=angle,orbit_yaw_degrees=patches,
                    aqueous_depth_mm=face['corneaDepth']*1000,
                    lower_cheek_width_mm=2*max(z[(x>150)&(y>245)&(y<270)]),

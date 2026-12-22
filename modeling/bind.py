@@ -16,10 +16,19 @@ def anchors(p):
     from scipy.optimize import brentq
     apex=brentq(lambda x:head(x,p['eyeY'],p['eyeSep'],p),200.,235.)
     eye = lambda side: mm(apex,p['eyeY'],side*p['eyeSep'])
-    follicle = brentq(lambda x:head(x,253.,8.35,p),210.,240.)-1.2
+    # Project each row onto the curved muzzle. Pigment and whiskers use
+    # the same 12 roots per side, including the mesh's 0.7 mm floor offset.
+    roots=[]
+    for row in range(3):
+        for column in range(4):
+            z=7.8+4.22*column+.87*row+.32*np.sin(3.6*column+row)
+            y=254.1-3.29*row+.17*(z-9)+.016*(z-13)**2+.23*np.cos(column+row)
+            x=brentq(lambda u:head(u,y+.7,z,p),201.,241.)
+            roots.append(mm(x,y,z))
     shape = [p['eyeRx']*.001,p['eyeRy']*.001,EYE_SLOPE*p['eyeRx']/p['eyeRy']]
     face = dict(eyeL=eye(1),eyeR=eye(-1),eyeShapeL=shape,eyeShapeR=shape,eyeRadius=shape[0],
-        nose=mm(p['noseX'],p['noseY'],0),whiskerL=mm(follicle,253,8.35),whiskerR=mm(follicle,253,-8.35),
+        nose=mm(p['noseX'],p['noseY'],0),whiskerL=roots[5],whiskerR=[*roots[5][:2],-roots[5][2]],
+        follicles=roots, noseSize=[.0144,.0087], earYaw=np.arctan(.81),
         corneaDepth=.0032, orbitAngle=np.deg2rad(11.5),
         pinna=[p['earEnd']-EAR_Y,p['earGap'],p['earSpread'],p['earBase']],
         lidColor=[.111,.068,.047])
@@ -104,18 +113,20 @@ def groom(m,p,tailW,seg,skull,ear):
     eyeV=(y-p['eyeY']-EYE_SLOPE*(az-p['eyeSep']))/p['eyeRy']
     eyeD=np.hypot(eyeU,eyeV)
     eye=(1-smooth(.82,1.15,eyeD))*smooth(190,205,x)
-    nose=(1-smooth(.65,1.12,np.hypot(z/9,(y-p['noseY'])/6)))*smooth(230,237,x)
-    lip=(1-smooth(.6,3.8,np.abs(y-249+1.26*np.sin(.337*az))))*(1-smooth(4.5,10.8,az))*smooth(215,227,x)
+    nose=(1-smooth(.83,1.25,np.hypot(z/9,(y-p['noseY'])/5.7)))*smooth(227,234,x)
+    lip=(1-smooth(.26,2.4,np.abs(y-lip_height(az))))*(1-smooth(7.,15.5,az))*smooth(212,224,x)
     bare=np.maximum(nose,lip)
     foot=1-smooth(14,42,y)
     chest=np.exp(-((x-135)/45)**2-((y-173)/61)**2)
     length=1.0+.13*chest-.51*(1-smooth(65,135,y))-.135*foot
     # The short central face opens into long swept cheek and neck hairs.
     face=smooth(173,210,x)*(1-smooth(33,53,az))
-    ruff=smooth(31,57,az)*(1-smooth(272,319,y))
+    ruff=smooth(35,59,az)*(1-smooth(270,312,y))
     collar=(1-smooth(239,267,y))*(1-smooth(171,199,x))
-    length+=(np.minimum(.90,.405-.104*face+.19*ruff+.41*collar)-length)*skull
-    length=length*(1-ear)+.245*ear
+    length+=(np.minimum(.90,.405-.104*face+.42*ruff+.38*collar)-length)*skull
+    # Lay the short flank of the cheek smoothly below the orbital rim.
+    length-=.087*skull*smooth(34,49,az)*smooth(169,203,x)*np.exp(-((y-268)/16.)**2)
+    length=length*(1-ear)+(.235+.22*smooth(338,347,y))*ear
     # Gentle temple fringe through the transition from ruff to ear hair.
     length+=.095*skull*smooth(42,54,az)*np.exp(-((y-296)/12)**2)
     h,u,v,w=ear_frame(x,y,az,p)
@@ -124,8 +135,8 @@ def groom(m,p,tailW,seg,skull,ear):
     # the cup. Negative W encodes ear hairs and positive W the eyelid.
     opening=(1-smooth(.78,1.,np.abs(t)))*smooth(.08,.3,h)*(1-smooth(.53,.86,h))
     source=smooth(.02,.51,m.vertex_normals[:,0])*smooth(137,149,x)*(1-smooth(172,184,x))
-    tuft=opening*source*(.28+.72*smooth(.21,.77,np.abs(t)))
-    length+=tuft*.77
+    tuft=opening*source*(.39+.61*smooth(.21,.77,np.abs(t)))
+    length+=tuft*.87
     length=(length*(1-tailW)+.94*tailW)*np.clip(1-bare*1.16,0,1)
     # W is regional. At the sole it carries the same pad coordinates
     # used in the sculpt, with the uncovered channels left furred.
@@ -146,7 +157,7 @@ def groom(m,p,tailW,seg,skull,ear):
                         np.sign(z)*(.12*(1-heel)-heel*uz/14.)],axis=1)
     flow=flow*(1-sole[:,None])+sole_flow*sole[:,None]
     brow=smooth(265,293,y)*smooth(170,207,x)
-    faceFlow=np.stack([-1+face*.54,-.49+1.39*brow-.21*ruff,z*(.018-.012*ruff)],axis=1)
+    faceFlow=np.stack([-1+face*.54,-.49+1.39*brow-.42*ruff,z*(.018-.009*ruff)],axis=1)
     faceFlow=faceFlow*(1-ear[:,None])+np.stack([x*0-.24,y*0+1,np.sign(z)*.32],axis=1)*ear[:,None]
     comb=np.stack([.14+0*x,.84-.23*np.abs(t),np.sign(z)*(.16-1.24*t)],axis=1)
     feather=np.minimum(1,tuft*2)[:,None]

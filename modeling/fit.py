@@ -5,23 +5,21 @@ from PIL import Image,ImageDraw
 from hashlib import sha256
 
 # Adult proportions in millimetres. All targets are design choices.
-GOALS = dict(width=53.83, crown=50.1, depth=51.1, cheek=6.05, cheekY=268., jaw=12.2,
-             jawY=243., whisker=11.48, lipX=215.7, noseX=237.85, noseY=260.,
-             eyeSep=21.6, eyeY=280.5, eyeRx=12.04, eyeRy=9.24, earGap=30., earSpread=24.,
-             earEnd=350., earBase=21.7, earCup=9.35,hip=58.8,rib=60.4,thighZ=35.5,
-             thigh=23.2,ruff=61.,neck=42.75,ankle=12.85)
+# Freeze the fitted body. Only cranial landmarks enter this pass.
+GOALS = dict(width=55.29, crown=46.03, depth=51.1, cheek=6.46, cheekY=262., jaw=16.55,
+             jawY=241.9, whisker=14.65, lipX=217.15, noseX=237.85, noseY=260.,
+             eyeSep=24.78, eyeY=281.55, eyeRx=10.72, eyeRy=7.48, earGap=31.3, earSpread=25.2,
+             earEnd=350.9, earBase=22.2, earCup=9.15)
 PROBES = np.array([
- (169,326,0),(169,322,20),(173,315,32),(169,300,47),(170,283,56),(170,268,59),
- (177,250,48),(177,241,37),(203,232,0),(217,237,0),(225,246,10),
- (230,253,9),(238,260,0),(227,270,0),(218,281,0),(209,302,0),
- (218,280,22),(220,290,22),(216,295,23),(210,273,36),(213,266,20),
- (151,278,-52),(137,272,42),(159,290,51),(152,299,50),(170,286,54),
- (-106,184,61),(-84,183,60),(-30,179,53),(32,180,60),(85,183,65),
- (-118,140,56),(-78,119,53),(-130,64,49),(-109,27,48)
+ (169,322.,0),(169,318.5,20),(173,312,32),(169,300,48),(170,283,57),(175,267,61),
+ (177,250,55),(177,241,44),(206,230,0),(218,234,0),(228,245,10),
+ (231,252,11),(238,260,0),(227,270,0),(218,281,0),(209,302,0),
+ (218,281,25),(220,290,25),(216,295,26),(210,273,37),(216,266,20),
+ (151,278,-55),(137,272,44),(159,290,53),(152,299,50),(170,286,56)
 ],float)
 def errors(p):
     # The controls are soft priors. Boundary and landmark terms compete.
-    a = [(p[k] - target) * (3.2 if k in ('eyeSep','eyeRx','eyeRy','eyeY','noseY','noseX','earGap','earEnd','depth','crown','thighZ','hip','rib','earBase','earSpread','ankle','neck') else 1.55)
+    a = [(p[k] - target) * (3.2 if k in ('eyeSep','eyeRx','eyeRy','eyeY','noseY','noseX','earGap','earEnd','depth','crown','width','cheek','earBase','earSpread') else 1.55)
          for k,target in GOALS.items()]
     surf = field(*PROBES.T,p)
     return np.r_[a, surf*.69]

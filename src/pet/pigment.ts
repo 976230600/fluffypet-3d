@@ -4,6 +4,7 @@ export const pigmentGLSL = `
 uniform float uChestnut;
 uniform float uDango;
 uniform vec4 uPinna;
+uniform vec3 uFollicles[12];
 
 // Both the ribbons and undercoat receive warm bounce below the whisker pads.
 // Multiplication by pigment preserves the original colours on custom pets.
@@ -12,7 +13,7 @@ float muzzleVelvet(vec3 p) {
     *(1.-smoothstep(.022,.043,abs(p.z)));
 }
 vec3 muzzleBounce(vec3 p,vec3 normal) {
-  return vec3(.329,.314,.30)*muzzleVelvet(p)*(.27+.73*smoothstep(-.25,.84,-normal.y));
+  return vec3(.216,.201,.185)*muzzleVelvet(p)*(.27+.73*smoothstep(-.25,.84,-normal.y));
 }
 
 // Keep the same rest-space fields as paint_coat in the Blender exporter.
@@ -50,7 +51,7 @@ vec3 dangoCoat(vec3 p) {
     float crown=sin(.37*(a+.18*(y-272.)+.51*ripple));
     float brow=smoothstep(281.,299.,y)*(1.-smoothstep(34.,51.,a));
     float cheek=sin(.45*(y-.22*a+ripple*.58));
-    float stripes=.47*brow*smoothstep(.05,1.,crown)+.17*smoothstep(30.,44.,a)*cheek;
+    float stripes=.18*brow*smoothstep(.05,1.,crown)+.105*smoothstep(30.,44.,a)*cheek;
     // Curved, offset apricot cap crossing one brow. Both temples retain
     // silver, with a second small streak at the opposite cheek.
     float crest=z+14.-.49*(y-295.)+6.*sin(.084*(y-273.))+.85*ripple;
@@ -61,37 +62,52 @@ vec3 dangoCoat(vec3 p) {
     warm=max(warm,smoothstep(296.,327.,y+ripple)*smoothstep(-54.,-24.,-z+ripple)*.48);
     vec3 mask=mix(smoke*1.29,biscuit,warm)*(1.-stripes+.12*sin(.13*z+.08*x+.02*y));
     float bridge=abs(z-1.6*sin(.123*y)+.33*ripple-.115*(y-274.));
-    float blaze=1.-smoothstep(2.4,8.2,bridge+.234*(y-280.));
+    float blaze=(1.-smoothstep(3.9,12.6,bridge+.183*(y-280.)))*(1.-smoothstep(276.,296.,y));
     float cheekFalloff=1.-smoothstep(173.,205.,x);
-    float muzzle=1.-smoothstep(255.-9.*cheekFalloff,269.+6.*cheekFalloff,
+    float muzzle=1.-smoothstep(257.-11.*cheekFalloff,272.+3.*cheekFalloff,
       y+.26*a+.049*z+ripple*.62+cheekFalloff*(.18*(175.-x)+.75*fringe));
     float throat=(1.-smoothstep(230.,269.,y+.24*(x-172.)+.56*fringe))*
       smoothstep(111.,144.,x)*(1.-smoothstep(182.,206.,x));
-    mask=mix(mask,snow,max(max(muzzle,.74*throat),blaze*smoothstep(175.,208.,x)));
-    float browLight=exp(-pow(abs(y-291.-.17*(a-22.))/4.5,2.));
+    mask=mix(mask,snow,max(max(muzzle,.74*throat),blaze*smoothstep(175.,208.,x)*.78));
+    float browLight=exp(-pow(abs(y-291.-.174*(a-24.8))/4.5,2.));
     mask*=1.+.31*browLight*smoothstep(192.,213.,x);
     // Pale orbital hairs, fine cheek pencil strokes and a broken M
     // across the brow. The markings stay on the skin during a blink.
     float front=smoothstep(186.,211.,x);
-    vec2 eye=vec2((a-21.6)/12.,(y-280.5-.172*(a-21.6))/9.23);
-    float ring=exp(-pow(abs((length(eye)-1.21)/.38),2.));
-    mask=mix(mask,snow,.14*front*ring);
-    float outer=smoothstep(30.,39.,a)*(1.-smoothstep(51.,60.,a));
-    float pencil=y-280.-.18*(a-32.)+.61*ripple;
-    mask*=1.-.22*outer*(exp(-.11*pencil*pencil)+.78*exp(-.19*(pencil+9.)*(pencil+9.)));
-    float marking=abs(a-abs(11.-.48*(y-305.))+.39*ripple);
-    float bridgeM=abs(y-297.-.74*a+.53*ripple);
-    float ink=max(exp(-.17*marking*marking),exp(-.19*bridgeM*bridgeM));
-    mask*=1.-.26*ink*smoothstep(291.,300.,y)*(1.-smoothstep(310.,319.,y))*smoothstep(158.,187.,x);
+    vec2 eye=vec2((a-24.8)/10.72,(y-281.55-.174*(a-24.8))/7.48);
+    float grain=.47*ripple+.26*sin(.88*a+.25*y+.4*x);
+    float ring=exp(-pow(abs((length(eye)-1.23+.028*grain)/.32),2.));
+    mask=mix(mask,vec3(.93,.835,.68),(.26-.13*clamp(eye.y,-1.,1.))*front*ring);
+    // Two tapered cheek stripes leave the outer canthus and sweep back
+    // under the cheekbone. The offset grows towards the ear.
+    float side=(a-34.)+.36*(209.-x);
+    float whisk=side*.14-.017*side*side;
+    float upper=y-284.-whisk+grain;
+    float lower=y-270.+.30*(a-34.)-.008*side*side+.95*grain;
+    float ink1=exp(-.18*upper*upper)*smoothstep(30.,37.,a);
+    float ink2=exp(-.18*lower*lower)*smoothstep(23.,39.,a);
+    float stripeInk=max(.86*ink1,.71*ink2)*smoothstep(152.,186.,x)*(.94+.06*sin(.53*x+grain));
+    // The centre of the M runs up into two broken forehead bars.
+    float spread=smoothstep(294.,324.,y);
+    float stem=a-7.6-4.6*spread+.91*grain;
+    float branch=a-18.1-6.5*spread+.88*grain;
+    float root=abs(a-9.4);
+    float arch=y-306.+.91*root+.84*grain;
+    float m=max(exp(-.15*stem*stem)*smoothstep(297.,311.,y+grain),
+      exp(-.135*branch*branch)*smoothstep(292.,304.,y+grain));
+    m=max(m,.62*exp(-.059*arch*arch)*(1.-smoothstep(12.,17.,a)));
+    m=max(m,.36*exp(-.43*pow(abs(a-.31*grain),2.))*smoothstep(292.,308.,y));
+    m*=smoothstep(291.,302.,y+grain)*smoothstep(154.,193.,x)*(.91+.09*sin(.31*y+grain));
+    mask=mix(mask,vec3(.034,.025,.021),max(stripeInk,.83*m));
     float h=clamp((y-300.)/uPinna.x,0.,1.);
     float dz=a-uPinna.y-uPinna.z*h+15.*(1.-smoothstep(271.,310.,y));
-    float radius=4.4+(uPinna.w-4.4)*(1.-pow(h,.96));
+    float radius=2.35+(uPinna.w-2.35)*(1.-pow(h,.96));
     float across=dz/radius;
-    float plane=x-153.-5.8*h+.55*dz-5.*(1.-smoothstep(271.,310.,y));
-    float mid=9.46*(1.-pow(h,1.35))*(min(1.,across*across)-.57);
+    float plane=x-153.-5.8*h+.81*dz-5.*(1.-smoothstep(271.,310.,y));
+    float mid=9.15*(1.-pow(h,1.35))*(min(1.,across*across)-.57);
     float iEar=(1.-smoothstep(.64,.96,abs(across+.02)))*smoothstep(303.,315.,y)*
       (1.-smoothstep(289.+uPinna.x,296.+uPinna.x,y))*smoothstep(.15,2.85,plane-mid)*(1.-smoothstep(169.,182.,x));
-    vec3 inner=mix(vec3(.31,.144,.138),vec3(.87,.49,.435),h);
+    vec3 inner=mix(vec3(.264,.175,.154),vec3(.69,.454,.386),h);
     float lipShade=exp(-pow(abs((abs(across)-.78)/.17),2.));
     inner*=.78+.22*h-.17*lipShade-.12*sin(.49*y+.35*dz)*(1.-h);
     mask=mix(mask,inner,iEar);
@@ -100,29 +116,49 @@ vec3 dangoCoat(vec3 p) {
   return coat;
 }
 
+float nasalJoin(float a,float b,float r) {
+  float h=max(0.,r-abs(a-b));
+  return max(a,b)+.25*h*h/r;
+}
 vec3 dangoMuzzle(vec3 col, vec3 bind, vec3 leather) {
   vec3 p=bind*1000.;
   float w=abs(p.z), y=p.y-260.;
-  if(p.x<213. || y>10. || y< -25. || w>25.) return col;
-  // A shallow cleft at the philtrum diffuses into the two whisker pads.
-  float fil=exp(-3.1*w*w)*smoothstep(-12.,-10.6,y)*(1.-smoothstep(-6.,-3.,y));
-  float lipCurve=y+11.+1.26*sin(.337*w);
-  float lips=exp(-4.7*lipCurve*lipCurve)*(1.-smoothstep(4.5,10.8,w));
-  float crease=exp(-.082*w*w-.091*(y+8.4)*(y+8.4));
-  float pad=exp(-.012*(w-11.)*(w-11.)-.034*(y+9.)*(y+9.));
-  float roll=exp(-.32*lipCurve*lipCurve)*(1.-smoothstep(4.8,12.,w));
-  col*=1.-.135*crease+.061*pad-.144*roll;
-  float freckles=dot(sin(vec2(w*1.18+y*.22,y*1.52-w*.28)),vec2(.5));
-  col*=1.-.085*smoothstep(.78,1.,freckles)*smoothstep(5.,11.,w)*(1.-smoothstep(16.,24.,w))*(1.-smoothstep(2.,7.,abs(y+7.)));
-  col=mix(col,vec3(.17,.108,.082),max(fil*.69,lips*.55));
-  float edge=max(y-4.1+.036*w*w,-y-5.5+.75*w);
-  float bridge=(1.-smoothstep(-.55,.81,edge))*(1.-smoothstep(6.1,7.75,w))*smoothstep(227.,233.,p.x);
-  float slit=length(vec2((w-4.6)*.75,(y-.18-.46*(w-4.6))*1.52));
-  vec3 nose=leather*(.31+.73*smoothstep(-5.,4.,y))+.047*exp(-.07*(w*w+(y-1.)*(y-1.)));
-  nose=mix(nose,vec3(.048,.012,.006),1.-smoothstep(.58,1.75,slit));
-  nose+=vec3(.10,.071,.052)*exp(-.23*pow(abs(w-2.4),2.)-1.8*pow(abs(y-2.1),2.));
-  nose*=1.-.36*exp(-w*1.8)*(1.-smoothstep(-3.,.25,y));
-  return mix(col,nose,bridge);
+  if(p.x<208. || y>10. || y< -29. || w>28.) return col;
+  float front=smoothstep(209.,221.,p.x);
+  // Keep this rest curve registered to lip_height in the sculpt.
+  float lip=y+12.90+1.22*(1.-exp(-w*w/12.))-.28*smoothstep(5.5,14.,w);
+  float tail=1.-smoothstep(6.,15.,w);
+  float seam=exp(-1.81*w*w)*smoothstep(-13.55,-12.55,y)*(1.-smoothstep(-5.,-3.,y));
+  float mouth=exp(-2.36*lip*lip)*tail;
+  float cleft=exp(-.24*w*w-.072*(y+8.4)*(y+8.4));
+  float roll=exp(-.129*(lip+1.)*(lip+1.))*tail;
+  float chin=exp(-.023*(y+19.)*(y+19.)-.0031*w*w);
+  col*=1.-.24*chin;
+  col*=1.-front*(.22*cleft+.25*roll);
+  col=mix(col,vec3(.103,.067,.05),front*max(.74*seam,.55*mouth));
+  float pores=0.;
+  for(int i=0;i<12;i++){
+    vec2 d=vec2(w,p.y)-uFollicles[i].zy*1000.;
+    d.y-=.23*d.x;
+    pores=max(pores,(.88+.12*cos(5.*float(i)))*exp(-dot(d*d,vec2(.83,1.44))));
+  }
+  col=mix(col,vec3(.089,.056,.04),front*.648*pores);
+  // Low, broad nasal shield with a dark alar rim and curved nares.
+  float top=y-3.78+.018*w*w+.27*exp(-.34*w*w);
+  float wing=w-7.2+.074*(y-.83)*(y-.83);
+  float bottom=-y-4.92+.38*w+.049*w*w+.31*exp(-.8*(w-3.)*(w-3.));
+  float border=nasalJoin(nasalJoin(top,wing,1.55),bottom,1.84);
+  float bridge=smoothstep(.4,3.4,y);
+  float skin=(1.-smoothstep(-.22-.17*bridge,.52+.42*bridge,border))*smoothstep(225.,232.,p.x);
+  float u=w-4.46;
+  float alar=y+.32-.48*u+.125*u*u;
+  float nostril=length(vec2(u*.456,alar*(.945+.18*u)));
+  vec3 nose=leather*(.67+.265*smoothstep(-3.9,3.4,y));
+  nose*=1.-.49*exp(-3.8*w*w)*(1.-smoothstep(-3.,.5,y));
+  nose=mix(nose,vec3(.094,.052,.038),(.85-.27*bridge)*smoothstep(-.82,-.045,border));
+  nose=mix(nose,vec3(.019,.011,.009),1.-smoothstep(.53,1.13,nostril));
+  col*=1.-(.23-.085*bridge)*exp(-.53*border*border)*smoothstep(222.,231.,p.x);
+  return mix(col,nose,skin);
 }
 
 vec3 coatPigment(vec3 texel, vec3 p) {

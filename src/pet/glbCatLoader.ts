@@ -23,6 +23,9 @@ export interface FaceLandmarks {
   eyeRadius: number
   eyeShapeL: Vec3
   eyeShapeR: Vec3
+  follicles?: Vec3[]
+  noseSize?: [number, number]
+  earYaw?: number
   whiskerL: Vec3
   whiskerR: Vec3
   lidColor: [number, number, number]
