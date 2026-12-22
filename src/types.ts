@@ -11,6 +11,9 @@ export type RoomThemeId = 'sunroom' | 'sunset' | 'cozyNight' | 'mintStudio'
 export type EarStyle = 'cat' | 'folded' | 'shiba' | 'floppy' | 'bunny'
 
 export interface PetMorphology {
+  coatStyle?: 'dango' | 'chestnut'
+  frame?: 'adult' | 'kitten'
+  photoProjection?: 'side' | 'front'
   earStyle: EarStyle
   earScale: number       // 0.75..1.45
   muzzleLength: number   // 0.85..1.55 (1.0 = cat, 1.35 = pup)
@@ -38,7 +41,7 @@ export interface PetProfile {
   morph: PetMorphology
   coatDataUrl?: string      // data URL for custom uploaded coat texture
   thumbnailUrl?: string     // preview thumbnail
-  presetPattern?: 'calico' | 'ragdoll' | 'tabby' | 'british' | 'tuxedo' | 'shiba'
+  presetPattern?: 'dango' | 'chestnut' | 'calico' | 'ragdoll' | 'tabby' | 'british' | 'tuxedo' | 'shiba'
   isCustom?: boolean
 }
 

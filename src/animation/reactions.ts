@@ -1,11 +1,12 @@
 import * as THREE from 'three'
 import type { BrushPoint } from '../types'
 import { MAX_BRUSH_POINTS } from '../pet/furSystem'
-import type { BindRig } from '../pet/skeleton'
+import type { GlbPetSurfaceData } from '../pet/glbCatLoader'
 
 export type PetRegion = 'head' | 'chin' | 'earL' | 'earR' | 'back' | 'belly' | 'tail' | 'paw0' | 'paw1' | 'paw2' | 'paw3'
 
 export interface PetHitResult {
+  bindPoint: THREE.Vector3
   localPoint: THREE.Vector3
   worldPoint: THREE.Vector3
   region: PetRegion
@@ -44,7 +45,15 @@ export class BellyRollController {
 
   wake() {
     this.charge = 0
-    if (this.active) this.rising = true
+    if (!this.active || this.rising) return
+    // A cat already in a loaf can start rolling quickly, but needs the
+    // same time as a seated cat to get back on its feet. Preserve its
+    // current fold or roll angle when another action interrupts it.
+    if (this.lead < 0.68) {
+      this.age = this.phase > 0 ? this.phase + 0.68 : this.age * 0.68 / this.lead
+      this.lead = 0.68
+    }
+    this.rising = true
   }
 
   step(dt: number, touching: boolean, isLoaf: boolean, cameraYawRelative: number): boolean {
@@ -103,9 +112,13 @@ export class PetReactionSystem {
   private pawVelocity: [number, number, number, number] = [0, 0, 0, 0]
   private nextBlink = 2.4
   private blinkPhase = 0
-  private lastStampTime = 0
+  private earPulse = [0, 0]
+  private tailPulse = 0
   private lastStrokePos = new THREE.Vector3()
-  private hasLastStroke = false
+  private strokeDir = new THREE.Vector3()
+  private strokeDistance = 0
+  private strokeTime = 0
+  inContact = false
 
   triggerPawReflex(legIdx: number) {
     if (legIdx >= 0 && legIdx < 4) {
@@ -115,59 +128,53 @@ export class PetReactionSystem {
   }
 
   triggerEarFlick(earIdx: 0 | 1) {
-    this.state.earFlick[earIdx] = 1.0
+    this.earPulse[earIdx] = 0.075
   }
 
   triggerTailSwish() {
-    this.state.tailSwish = 1.0
+    this.tailPulse = 0.14
   }
 
   triggerMeow() {
     this.state.meowJaw = 1.0
   }
 
-  addBrushStroke(localPoint: THREE.Vector3, worldDelta: THREE.Vector3, petInvRot: THREE.Quaternion, time: number) {
-    const localDelta = worldDelta.clone().applyQuaternion(petInvRot)
-    if (localDelta.lengthSq() < 1e-6 && this.hasLastStroke) {
-      localDelta.copy(localPoint).sub(this.lastStrokePos)
-    }
-    const len = localDelta.length()
-    const dir = len > 1e-4 ? localDelta.divideScalar(len) : new THREE.Vector3(-0.7, -0.5, 0).normalize()
-
-    this.lastStrokePos.copy(localPoint)
-    this.hasLastStroke = true
-
-    // Continuously update lead brush node + spawn plush trailing nodes along the hand's stroke!
-    if (this.brushTrail.length === 0 || time - this.lastStampTime > 0.045) {
-      this.lastStampTime = time
-      this.brushTrail.unshift({
-        x: localPoint.x,
-        y: localPoint.y,
-        z: localPoint.z,
-        dx: dir.x,
-        dy: dir.y,
-        dz: dir.z,
-        strength: 1.0,
-        age: 0
-      })
-      if (this.brushTrail.length > MAX_BRUSH_POINTS) {
-        this.brushTrail.length = MAX_BRUSH_POINTS
+  addBrushStroke(point: THREE.Vector3, time: number) {
+    // Work in bind space. A stroke stays on the same patch of coat when the cat turns.
+    const delta = point.clone().sub(this.lastStrokePos)
+    const distance = delta.length()
+    const trail = this.brushTrail
+    if (!this.inContact || !trail.length || distance > 0.038) {
+      // A tap has pressure but no invented combing direction. Never bridge a gap
+      // in depth (e.g. the pointer crosses the ear and lands on the shoulder).
+      this.strokeDir.set(0, 0, 0)
+      this.strokeDistance = 0
+      trail.unshift({ x: point.x, y: point.y, z: point.z, dx: 0, dy: 0, dz: 0, strength: 0.44, age: 0 })
+    } else if (distance > 1e-6) {
+      const dir = this.strokeDir
+      if (time - this.strokeTime > 0.15) dir.set(0, 0, 0)
+      dir.lerp(delta.divideScalar(distance), 1 - Math.exp(-distance / 0.0035))
+      const head = trail[0]
+      // Stamp by distance so high pointer rates and holding still cannot pile up pressure.
+      const spacing = 0.006
+      for (let d = spacing - this.strokeDistance; d <= distance; d += spacing) {
+        trail.splice(1, 0, {
+          x: head.x + delta.x * d, y: head.y + delta.y * d, z: head.z + delta.z * d,
+          dx: dir.x, dy: dir.y, dz: dir.z, strength: head.strength * 0.78, age: 0
+        })
       }
-    } else {
-      const head = this.brushTrail[0]
-      head.x += (localPoint.x - head.x) * 0.65
-      head.y += (localPoint.y - head.y) * 0.65
-      head.z += (localPoint.z - head.z) * 0.65
-      head.dx += (dir.x - head.dx) * 0.5
-      head.dy += (dir.y - head.dy) * 0.5
-      head.dz += (dir.z - head.dz) * 0.5
-      head.strength = 1.0
-      head.age = 0
+      this.strokeDistance = (this.strokeDistance + distance) % spacing
+      head.x = point.x; head.y = point.y; head.z = point.z
+      head.dx = dir.x; head.dy = dir.y; head.dz = dir.z
     }
+    if (trail.length > MAX_BRUSH_POINTS) trail.length = MAX_BRUSH_POINTS
+    this.lastStrokePos.copy(point)
+    this.strokeTime = time
+    this.inContact = true
   }
 
   endStroke() {
-    this.hasLastStroke = false
+    this.inContact = false
   }
 
   step(
@@ -180,22 +187,22 @@ export class PetReactionSystem {
   ): { startedRoll: boolean } {
     const s = this.state
 
-    // Soft velvety spring-back decay of fur brush trail!
+    // Release with a critically damped response; older stamps don't expand.
     for (let i = this.brushTrail.length - 1; i >= 0; i--) {
       const bp = this.brushTrail[i]
-      bp.age += dt
-      // Slower, luxurious plush rebound (~0.85s) so you see the fur softly puff back up!
-      const decayRate = i === 0 && touching ? 0.4 : 2.15
-      bp.strength *= Math.exp(-decayRate * dt)
-      if (bp.strength < 0.008) {
-        this.brushTrail.splice(i, 1)
+      if (i === 0 && touching && this.inContact) {
+        bp.strength += (1 - bp.strength) * (1 - Math.exp(-34 * dt))
+      } else {
+        const k = 14
+        bp.strength *= (1 + k * (bp.age + dt)) / (1 + k * bp.age) * Math.exp(-k * dt)
+        bp.age += dt
+        if (bp.strength < 0.008) this.brushTrail.splice(i, 1)
       }
     }
 
-    // Belly roll state
-    const startedRoll = allowRoll
-      ? s.roll.step(dt, touching, isLoaf, cameraYawRelative)
-      : (s.roll.wake(), false)
+    // Walking/dancing can interrupt a roll. Keep advancing its get-up phase.
+    if (!allowRoll) s.roll.wake()
+    const startedRoll = s.roll.step(dt, allowRoll && touching, isLoaf, cameraYawRelative)
 
     // Paw reflex damped spring
     for (let i = 0; i < 4; i++) {
@@ -210,10 +217,15 @@ export class PetReactionSystem {
       }
     }
 
-    // Ear flick, tail swish, meow jaw decay
-    s.earFlick[0] = Math.max(0, s.earFlick[0] - dt * 3.8)
-    s.earFlick[1] = Math.max(0, s.earFlick[1] - dt * 3.8)
-    s.tailSwish = Math.max(0, s.tailSwish - dt * 1.4)
+    // Ease in even on a single tap. Repeated events sustain the gesture.
+    for (let i = 0; i < 2; i++) {
+      const flick = this.earPulse[i] > 0
+      s.earFlick[i] += ((flick ? 0.82 : 0) - s.earFlick[i]) * (1 - Math.exp(-(flick ? 24 : 10) * dt))
+      this.earPulse[i] = Math.max(0, this.earPulse[i] - dt)
+    }
+    const swish = this.tailPulse > 0
+    s.tailSwish += ((swish ? 1 : 0) - s.tailSwish) * (1 - Math.exp(-(swish ? 12 : 5) * dt))
+    this.tailPulse = Math.max(0, this.tailPulse - dt)
     s.meowJaw = Math.max(0, s.meowJaw - dt * 2.4)
 
     // Natural blinking & blissful happy squint when petted
@@ -240,78 +252,93 @@ export class PetReactionSystem {
   }
 }
 
-/**
- * Fast, exact analytical ray-vs-posed-ellipsoid picker against all live skeleton bones!
- * Works in 0.02ms across EVERY pose, walking location, belly roll & dance!
- */
-interface PickSphere {
-  bone: number
-  center: [number, number, number]
-  radius: number
-  region: PetRegion
+// Reuse the posed vertex buffer on pointer events. CPU skinning here mirrors the
+// undercoat shader, with the tiny pressure dent omitted so a stationary touch is stable.
+const posedBuffers = new WeakMap<GlbPetSurfaceData, Float32Array>()
+
+function posedPositions(surface: GlbPetSurfaceData, bones: THREE.Matrix4[]) {
+  const { positions, skinIndices, skinWeights } = surface
+  let posed = posedBuffers.get(surface)
+  if (!posed) {
+    posed = new Float32Array(positions.length)
+    posedBuffers.set(surface, posed)
+  }
+  for (let p = 0, i = 0; p < positions.length; p += 3, i += 4) {
+    const x = positions[p], y = positions[p + 1], z = positions[p + 2]
+    let px = 0, py = 0, pz = 0
+    for (let j = i; j < i + 4; j++) {
+      const w = skinWeights[j]
+      if (!w) continue
+      const m = bones[skinIndices[j]].elements
+      px += w * (x * m[0] + y * m[4] + z * m[8] + m[12])
+      py += w * (x * m[1] + y * m[5] + z * m[9] + m[13])
+      pz += w * (x * m[2] + y * m[6] + z * m[10] + m[14])
+    }
+    posed[p] = px
+    posed[p + 1] = Math.max(0.0005, py)
+    posed[p + 2] = pz
+  }
+  return posed
+}
+
+function regionForBone(bone: number, p: THREE.Vector3, surface: GlbPetSurfaceData): PetRegion {
+  if (bone === 6) return 'earL'
+  if (bone === 7) return 'earR'
+  if (bone >= 8 && bone <= 13) return 'tail'
+  if (bone === 16 || (bone === 15 && p.y < 0.055)) return 'paw0'
+  if (bone === 19 || (bone === 18 && p.y < 0.055)) return 'paw1'
+  if (bone === 22 || bone === 26) return 'paw2'
+  if (bone === 25 || bone === 27) return 'paw3'
+  if (bone >= 3 && bone <= 5) return p.y < surface.rig.jaw[1] ? 'chin' : 'head'
+  if (bone <= 2 && p.y < surface.rig.spine[1]) return 'belly'
+  return 'back'
 }
 
 export function pickPetBody(
   rayWorld: THREE.Ray,
   petWorldMatrix: THREE.Matrix4,
   boneMatrices: THREE.Matrix4[],
-  rig: BindRig,
-  chonk: number
+  surface: GlbPetSurfaceData
 ): PetHitResult | null {
-  const invPet = new THREE.Matrix4().copy(petWorldMatrix).invert()
-  const localRay = rayWorld.clone().applyMatrix4(invPet)
+  const ray = rayWorld.clone().applyMatrix4(petWorldMatrix.clone().invert())
+  const posed = posedPositions(surface, boneMatrices)
+  const { positions, indices, skinIndices, skinWeights } = surface
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
+  const hit = new THREE.Vector3(), localPoint = new THREE.Vector3(), bary = new THREE.Vector3()
+  let nearest = Infinity
+  let tri = -1
 
-  const hy = rig.head[1]
-  const hx = rig.head[0]
-  const by = rig.pelvis[1]
+  for (let i = 0; i < indices.length; i += 3) {
+    a.fromArray(posed, indices[i] * 3)
+    b.fromArray(posed, indices[i + 1] * 3)
+    c.fromArray(posed, indices[i + 2] * 3)
+    if (!ray.intersectTriangle(a, b, c, true, hit)) continue
+    const d2 = ray.origin.distanceToSquared(hit)
+    if (d2 >= nearest || !THREE.Triangle.getBarycoord(hit, a, b, c, bary)) continue
+    nearest = d2
+    localPoint.copy(hit)
+    tri = i
+  }
+  if (tri < 0) return null
 
-  const spheres: PickSphere[] = [
-    { bone: 4, center: [hx + 0.010, hy + 0.004, 0], radius: 0.072, region: 'head' },
-    { bone: 5, center: [rig.jaw[0] + 0.012, rig.jaw[1], 0], radius: 0.040, region: 'chin' },
-    { bone: 6, center: [rig.earL[0], rig.earL[1] + 0.028, rig.earL[2] + 0.006], radius: 0.034, region: 'earL' },
-    { bone: 7, center: [rig.earR[0], rig.earR[1] + 0.028, rig.earR[2] - 0.006], radius: 0.034, region: 'earR' },
-    { bone: 3, center: [rig.neck[0], rig.neck[1], 0], radius: 0.060 * chonk, region: 'head' },
-    { bone: 2, center: [rig.chest[0], rig.chest[1], 0], radius: 0.080 * chonk, region: 'back' },
-    { bone: 1, center: [rig.spine[0], rig.spine[1], 0], radius: 0.078 * chonk, region: 'belly' },
-    { bone: 0, center: [rig.pelvis[0], by, 0], radius: 0.080 * chonk, region: 'back' },
-    // Paws (exact real GLB paw landmarks!)
-    { bone: 16, center: rig.fl[3], radius: 0.034, region: 'paw0' },
-    { bone: 19, center: rig.fr[3], radius: 0.034, region: 'paw1' },
-    { bone: 22, center: rig.hl[3], radius: 0.034, region: 'paw2' },
-    { bone: 25, center: rig.hr[3], radius: 0.034, region: 'paw3' },
-    // Legs
-    { bone: 15, center: rig.fl[1], radius: 0.034, region: 'paw0' },
-    { bone: 18, center: rig.fr[1], radius: 0.034, region: 'paw1' },
-    { bone: 21, center: rig.hl[1], radius: 0.038, region: 'back' },
-    { bone: 24, center: rig.hr[1], radius: 0.038, region: 'back' },
-    // Tail segments
-    { bone: 9, center: rig.tail[1], radius: 0.036, region: 'tail' },
-    { bone: 11, center: rig.tail[3], radius: 0.034, region: 'tail' },
-    { bone: 13, center: rig.tail[5], radius: 0.032, region: 'tail' }
-  ]
-
-  let bestDist = Infinity
-  let bestPoint: THREE.Vector3 | null = null
-  let bestRegion: PetRegion = 'back'
-  const tmpCenter = new THREE.Vector3()
-  const tmpHit = new THREE.Vector3()
-  const sphere = new THREE.Sphere()
-
-  for (const s of spheres) {
-    tmpCenter.set(s.center[0], s.center[1], s.center[2]).applyMatrix4(boneMatrices[s.bone])
-    sphere.set(tmpCenter, s.radius)
-    const hit = localRay.intersectSphere(sphere, tmpHit)
-    if (hit) {
-      const dist = localRay.origin.distanceTo(hit)
-      if (dist < bestDist) {
-        bestDist = dist
-        bestPoint = hit.clone()
-        bestRegion = s.region
-      }
+  // Use the same barycentric coordinates for the bind point and its bone influences.
+  const bindPoint = new THREE.Vector3()
+  const weights = new Float32Array(boneMatrices.length)
+  let bone = 0
+  for (let v = 0; v < 3; v++) {
+    const id = indices[tri + v]
+    const w = bary.getComponent(v)
+    bindPoint.addScaledVector(a.fromArray(positions, id * 3), w)
+    for (let i = id * 4; i < id * 4 + 4; i++) {
+      const j = skinIndices[i]
+      weights[j] += w * skinWeights[i]
+      if (weights[j] > weights[bone]) bone = j
     }
   }
-
-  if (!bestPoint) return null
-  const worldPoint = bestPoint.clone().applyMatrix4(petWorldMatrix)
-  return { localPoint: bestPoint, worldPoint, region: bestRegion, distance: bestDist }
+  const worldPoint = localPoint.clone().applyMatrix4(petWorldMatrix)
+  return {
+    bindPoint, localPoint, worldPoint,
+    region: regionForBone(bone, bindPoint, surface),
+    distance: rayWorld.origin.distanceTo(worldPoint)
+  }
 }

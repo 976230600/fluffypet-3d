@@ -65,12 +65,19 @@ export class DanceController {
   style: DanceId = 'bop'
   progress = 0
   beatPhase = 0
+  private lastAccent = -1
+  private lastSample: DanceSample | null = null
+  private transition: DanceSample | null = null
+  private transitionTime = 0
 
   setActive(on: boolean) {
     this.active = on
   }
 
   setStyle(style: DanceId) {
+    if (style === this.style) return
+    this.transition = this.lastSample
+    this.transitionTime = 0
     this.style = style
   }
 
@@ -79,10 +86,43 @@ export class DanceController {
     this.progress = this.active ? min(1, this.progress + speed) : max(0, this.progress - speed)
     if (this.progress <= 0.001) {
       this.beatPhase = 0
+      this.lastAccent = -1
+      this.lastSample = null
+      this.transition = null
       return null
     }
     this.beatPhase += (dt * bpm) / 60
-    return evaluateDance(this.style, this.beatPhase, this.progress)
+    const next = evaluateDance(this.style, this.beatPhase, this.progress)
+    // Dancers can switch routines or stop mid-pirouette. Blend across the
+    // shortest arc so returning to the neutral pose never unwinds a full turn.
+    if (this.transition) {
+      this.transitionTime += dt
+      const blend = smooth(0, 0.35, this.transitionTime)
+      const prev = this.transition
+      for (const key of Object.keys(next) as Array<keyof DanceSample>) {
+        if (key === 'id' || key === 'sparkleTrigger' || key === 'beatPhase' || key === 'seat' ||
+            key === 'blend' || key === 'spin') continue
+        if (key === 'leftPaw' || key === 'rightPaw') {
+          for (let i = 0; i < 4; i++) next[key][i] = prev[key][i] * (1 - blend) + next[key][i] * blend
+        } else {
+          next[key] = prev[key] * (1 - blend) + next[key] * blend
+        }
+      }
+      const delta = next.spin - prev.spin
+      next.spin = prev.spin + Math.atan2(sin(delta), cos(delta)) * blend
+      if (blend >= 1) this.transition = null
+    }
+    if (next.blend < 1) {
+      if (!this.active && this.lastSample) {
+        next.spin = this.lastSample.spin
+      }
+      next.spin = Math.atan2(sin(next.spin), cos(next.spin))
+    }
+    // Fire once per beat, even when the GPU skips the attack frame.
+    next.sparkleTrigger = Math.floor(this.beatPhase) !== this.lastAccent
+    this.lastAccent = Math.floor(this.beatPhase)
+    this.lastSample = next
+    return next
   }
 }
 
@@ -161,7 +201,7 @@ export function evaluateDance(style: DanceId, beat: number, progress: number): D
   } else if (style === 'disco') {
     // 2. Retro Disco Fever (tall chest groove, alternating disco sky-point paws & funky hip shimmy!)
     out.baseSit = 1
-    out.chestLift = 0.036 + 0.016 * abs(s1)
+    out.chestLift = 0.025 + 0.012 * abs(s1)
     out.torsoLean = 0.22
     out.bodyBounce = 0.016 * abs(s2)
     out.chestSway = 0.032 * s1
@@ -177,8 +217,8 @@ export function evaluateDance(style: DanceId, beat: number, progress: number): D
     // Classic Saturday Night Fever alternating high-point & low-point!
     const upL = 0.5 + 0.5 * s1
     const upR = 1 - upL
-    out.leftPaw = [0.138 + 0.03 * upL, 0.04 + 0.145 * upL, 0.055 + 0.05 * upL, -0.85 * upL]
-    out.rightPaw = [0.138 + 0.03 * upR, 0.04 + 0.145 * upR, -0.055 - 0.05 * upR, -0.85 * upR]
+    out.leftPaw = [0.138 + 0.03 * upL, 0.04 + 0.122 * upL, 0.055 + 0.05 * upL, -0.85 * upL]
+    out.rightPaw = [0.138 + 0.03 * upR, 0.04 + 0.122 * upR, -0.055 - 0.05 * upR, -0.85 * upR]
     out.spin = sin(beat * PI * 0.25) * 0.55
     out.tailLift = 0.85
     out.tailSwing = 1.05
@@ -233,7 +273,7 @@ export function evaluateDance(style: DanceId, beat: number, progress: number): D
   } else if (style === 'samba') {
     // 5. Happy Samba Zoomies (standing high-energy carnival prance, bouncy double-time trot & festive wiggle!)
     out.baseSit = 0 // full standing joyful dance!
-    out.bodyBounce = 0.026 * abs(s2)
+    out.bodyBounce = 0.018 * abs(s2)
     out.chestLift = 0.015 * abs(s1)
     out.chestSway = 0.034 * s1
     out.hipSway = -0.032 * s1
@@ -243,7 +283,7 @@ export function evaluateDance(style: DanceId, beat: number, progress: number): D
     out.headYaw = 0.30 * s1
     out.headPitch = 0.14 + 0.10 * s2
     out.headRoll = 0.25 * s1
-    out.earBounce = 0.35 * s2
+    out.earBounce = 0.24 * s2
     out.jawOpen = 0.35 + 0.45 * abs(s1)
 
     // Prancing high-step paws on every beat!

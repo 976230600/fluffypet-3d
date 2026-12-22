@@ -3,6 +3,33 @@ import type { PetProfile } from '../types'
 
 export const PRESET_PETS: PetProfile[] = [
   {
+    id: 'dango', nameZh: '团子', nameEn: 'Dango',
+    badgeZh: '奶油银三花猫', badgeEn: 'Silver Calico Cat',
+    species: 'cat', presetPattern: 'dango',
+    morph: {
+      coatStyle: 'dango', frame: 'adult', earStyle: 'cat', earScale: 1, muzzleLength: 1,
+      chonkiness: 1.08, legLength: 1, tailLength: 1, tailFluff: 1.24,
+      furLength: 1.09, furSoftness: 1.21, eyeColor: '#97a67c', noseColor: '#e38c80',
+      pawPadColor: '#f39b92', innerEarColor: '#e4a593', whiskerColor: '#fff5de'
+    }
+  },
+  {
+    id: 'chestnut',
+    nameZh: '栗子',
+    nameEn: 'Chestnut',
+    badgeZh: '长尾三花猫',
+    badgeEn: 'Calico',
+    species: 'cat',
+    presetPattern: 'chestnut',
+    morph: {
+      coatStyle: 'chestnut', frame: 'adult', earStyle: 'cat', earScale: 1, muzzleLength: 1,
+      chonkiness: 1.08, legLength: 1, tailLength: 1.20, tailFluff: 1.45,
+      furLength: 1.23, furSoftness: 1.1, eyeColor: '#a6b476',
+      noseColor: '#a35a50', pawPadColor: '#cb8d80',
+      innerEarColor: '#cb9484', whiskerColor: '#fff2d8'
+    }
+  },
+  {
     id: 'niannian-calico',
     nameZh: '黏黏',
     nameEn: 'Niannian',
@@ -237,7 +264,7 @@ export function buildPresetCoatCanvas(pattern: NonNullable<PetProfile['presetPat
 
       let rgb: [number, number, number] = [245, 240, 232]
 
-      if (pattern === 'calico') {
+      if (pattern === 'calico' || pattern === 'chestnut') {
         // Warm Niannian calico: snowy cream chest/belly/paws/muzzle, rich ginger patches, espresso-black patches & ringed tabby tail!
         const cream: [number, number, number] = [249, 244, 235]
         const ginger: [number, number, number] = [212, 118, 56]
@@ -403,6 +430,7 @@ export function createPresetThumbnail(pet: PetProfile): string {
 
   // Draw cute stylized pet head emblem matching the preset's colors
   const palette: Record<string, { main: string; patch1: string; patch2: string; ear: string }> = {
+    dango: { main: '#fff6e9', patch1: '#78787e', patch2: '#baa396', ear: '#efb8ac' },
     calico: { main: '#faf4ea', patch1: '#d47638', patch2: '#3f342d', ear: '#e3b2a6' },
     ragdoll: { main: '#fbf7f0', patch1: '#6e5b4f', patch2: '#8a7466', ear: '#e8c4be' },
     tabby: { main: '#e89248', patch1: '#c26226', patch2: '#faecd6', ear: '#ebb9a7' },
@@ -410,13 +438,14 @@ export function createPresetThumbnail(pet: PetProfile): string {
     tuxedo: { main: '#323036', patch1: '#faf9f6', patch2: '#4a464e', ear: '#c9a3a1' },
     shiba: { main: '#da863e', patch1: '#faf2e2', patch2: '#b8662a', ear: '#e5be9e' }
   }
-  const p = palette[pet.presetPattern ?? 'calico']
+  const calico = pet.presetPattern === 'dango' || pet.presetPattern === 'chestnut' || pet.presetPattern === 'calico'
+  const p = palette[pet.presetPattern === 'chestnut' ? 'calico' : pet.presetPattern ?? 'tabby']
 
   // Ears
-  ctx.fillStyle = pet.presetPattern === 'calico' ? p.patch1 : p.main
+  ctx.fillStyle = calico ? p.patch1 : p.main
   ctx.beginPath()
   ctx.moveTo(22, 46); ctx.lineTo(18, 16); ctx.lineTo(42, 30); ctx.closePath(); ctx.fill()
-  ctx.fillStyle = pet.presetPattern === 'calico' ? p.patch2 : p.main
+  ctx.fillStyle = calico ? p.patch2 : p.main
   ctx.beginPath()
   ctx.moveTo(74, 46); ctx.lineTo(78, 16); ctx.lineTo(54, 30); ctx.closePath(); ctx.fill()
 
@@ -434,7 +463,7 @@ export function createPresetThumbnail(pet: PetProfile): string {
   ctx.fill()
   ctx.clip()
 
-  if (pet.presetPattern === 'calico') {
+  if (calico) {
     ctx.fillStyle = p.patch1
     ctx.beginPath(); ctx.ellipse(26, 40, 20, 18, -0.3, 0, Math.PI * 2); ctx.fill()
     ctx.fillStyle = p.patch2

@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import { sampleStride, stridePhase, STANCE } from '../animation/gait'
+export { STANCE, sampleStride, strideDistance } from '../animation/gait'
+import type { GlbModelKey, GlbPetSurfaceData } from './glbCatLoader'
 import type { PetMorphology } from '../types'
 import type { DanceSample } from '../animation/dances'
 import type { ReactionState } from '../animation/reactions'
@@ -8,7 +11,7 @@ export const BONE_COUNT = 28
 export type Vec3 = [number, number, number]
 type Mat3 = [Vec3, Vec3, Vec3]
 
-const { sin, cos, sqrt, min, max, PI } = Math
+const { sin, cos, min, max, PI } = Math
 const TAU = PI * 2
 
 const clamp = (x: number, lo: number, hi: number) => max(lo, min(hi, x))
@@ -24,18 +27,6 @@ const mix = (a: Vec3, b: Vec3, t: number): Vec3 => [
   a[1] + (b[1] - a[1]) * t,
   a[2] + (b[2] - a[2]) * t
 ]
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-const cross = (a: Vec3, b: Vec3): Vec3 => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0]
-]
-const len = (a: Vec3) => sqrt(dot(a, a))
-const unit = (a: Vec3): Vec3 => {
-  const l = len(a)
-  return l > 1e-6 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 1, 0]
-}
-
 const applyM = (M: Mat3, v: Vec3): Vec3 => [
   M[0][0] * v[0] + M[1][0] * v[1] + M[2][0] * v[2],
   M[0][1] * v[0] + M[1][1] * v[1] + M[2][1] * v[2],
@@ -68,41 +59,6 @@ const scaleM = (M: Mat3, sx: number, sy: number, sz: number): Mat3 => [
   mul(M[1], sy),
   mul(M[2], sz)
 ]
-const ID3: Mat3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
-
-/**
- * Pure orthonormal rotation matrix aligning unit(fromDir) -> unit(toDir) with ZERO affine shearing or bone stretching!
- * Keeps limb thickness 100% preserved and joints mathematically watertight across every pose!
- */
-function alignMatRigid(fromDir: Vec3, toDir: Vec3, maxStretch = 0.0): Mat3 {
-  const u = unit(fromDir)
-  const v = unit(toDir)
-  const d = dot(u, v)
-  const rawRatio = len(toDir) / max(1e-5, len(fromDir))
-  const stretch = maxStretch > 0 ? clamp(rawRatio - 1, -maxStretch, maxStretch) : 0
-
-  if (d < -0.999) {
-    const ortho = Math.abs(u[0]) < 0.8 ? unit(cross(u, [1, 0, 0])) : unit(cross(u, [0, 1, 0]))
-    const R: Mat3 = [
-      [2 * ortho[0] * ortho[0] - 1, 2 * ortho[0] * ortho[1], 2 * ortho[0] * ortho[2]],
-      [2 * ortho[1] * ortho[0], 2 * ortho[1] * ortho[1] - 1, 2 * ortho[1] * ortho[2]],
-      [2 * ortho[2] * ortho[0], 2 * ortho[2] * ortho[1], 2 * ortho[2] * ortho[2] - 1]
-    ]
-    return [
-      add(R[0], mul(v, stretch * u[0])),
-      add(R[1], mul(v, stretch * u[1])),
-      add(R[2], mul(v, stretch * u[2]))
-    ]
-  }
-  const axis = cross(u, v)
-  const inv = 1 / max(1e-5, 1 + d)
-  return ID3.map((e, idx) => {
-    const c = cross(axis, e)
-    const rot = add(add(e, c), mul(cross(axis, c), inv))
-    return add(rot, mul(v, stretch * u[idx]))
-  }) as Mat3
-}
-
 export interface BindRig {
   pelvis: Vec3
   spine: Vec3
@@ -117,6 +73,8 @@ export interface BindRig {
   fr: [Vec3, Vec3, Vec3, Vec3]
   hl: [Vec3, Vec3, Vec3, Vec3] // hip, knee, hock, paw
   hr: [Vec3, Vec3, Vec3, Vec3]
+  bellyY?: number
+  modelKey?: GlbModelKey
   legScale: number
   chonk: number
 }
@@ -175,6 +133,7 @@ export interface PoseInput {
   time: number
   weights: [number, number, number, number] // [sit, loaf, walk, stand]
   walkPhase: number
+  ground?: {pos: THREE.Vector3; heading: number}
   walkSpeed: number
   turnRate: number
   petIntensity: number
@@ -213,516 +172,539 @@ export class PetSkeleton {
     e[12] = tx;     e[13] = ty;     e[14] = tz;     e[15] = 1
   }
 
-  private linkBoneRigid(index: number, a: Vec3, b: Vec3, p: Vec3, q: Vec3) {
-    this.writeBone(index, a, p, alignMatRigid(sub(b, a), sub(q, p), 0.04))
+  // Tail solver scratch storage, shared between frames.
+  private readonly tailFrame = new THREE.Quaternion()
+  private readonly tailBend = new THREE.Quaternion()
+  private readonly tailBasis = new THREE.Matrix4()
+  private readonly tailVectors = Array.from({length:6},()=>new THREE.Vector3())
+  // Sample the skinned surface before the render-time contact clamp.
+  // Only while rolling do we need to find the lowest point of the skinned mesh.
+  private contact?: Pick<GlbPetSurfaceData, 'positions' | 'skinIndices' | 'skinWeights'>
+  private plants = Array.from({length:4},()=>({x:0,z:0,yaw:0,dx:0,dz:0,twist:0,locked:false}))
+  private globalPose = new THREE.Matrix4()
+
+  setContactSurface(surface: GlbPetSurfaceData) {
+    for (const plant of this.plants) plant.locked=false
+    this.contact = surface
   }
 
-  /**
-   * Exact watertight 2-bone IK that clamps end-effector cleanly within [minReach, maxReach]
-   * and returns BOTH the elbow/knee joint AND the exact reachable end-effector position!
-   * Guarantees upper bone endpoint === lower bone start AND lower bone endpoint === paw start!
-   */
-  private solveTwoBoneIKWatertight(
-    root: Vec3,
-    desiredEnd: Vec3,
-    lenA: number,
-    lenB: number,
-    pole: Vec3
-  ): { mid: Vec3; end: Vec3 } {
-    const delta = sub(desiredEnd, root)
-    const rawD = len(delta)
-    const axis = rawD > 1e-5 ? mul(delta, 1 / rawD) : [0, -1, 0] as Vec3
-    const maxReach = (lenA + lenB) * 0.990
-    const minReach = Math.max(0.018, Math.abs(lenA - lenB) + 0.014)
-    const d = clamp(rawD, minReach, maxReach)
-    const end = add(root, mul(axis, d))
-
-    const h = clamp((d * d + lenA * lenA - lenB * lenB) / (2 * d), -lenA * 0.92, lenA * 0.96)
-    const projPole = sub(pole, mul(axis, dot(axis, pole)))
-    const bendDir = len(projPole) > 1e-4 ? unit(projPole) : [0, 0, 1] as Vec3
-    const height = sqrt(max(0.00001, lenA * lenA - h * h))
-    const mid = add(add(root, mul(axis, h)), mul(bendDir, height))
-    return { mid, end }
-  }
-
-  private stride(phase: number, legIdx: number): [number, number, number] {
-    const offsets = [0.22, 0.72, 0.0, 0.5]
-    let u = (phase + offsets[legIdx]) % 1
-    if (u < 0) u += 1
-    const stance = 0.60
-    if (u < stance) {
-      return [1 - (2 * u) / stance, 0, 0]
+  private lowestY(minima?: number[]) {
+    if (!this.contact) return 0
+    const { positions: p, skinIndices: bones, skinWeights: w } = this.contact
+    let floor = Infinity
+    for (let i = 0, k = 0; i < p.length; i += 3, k += 4) {
+      let y = 0
+      for (let j = k; j < k + 4 && w[j] > 0; j++) {
+        const e = this.matrices[bones[j]].elements
+        y += (e[1] * p[i] + e[5] * p[i + 1] + e[9] * p[i + 2] + e[13]) * w[j]
+      }
+      floor = min(floor, y)
+      if (minima) {
+        const bone = bones[k]
+        const group = bone <= 2 ? 0 : bone === 3 ? 3 : bone <= 7 ? 1 : bone <= 13 ? 2 : 3
+        minima[group] = min(minima[group], y)
+      }
     }
-    const s = (u - stance) / (1 - stance)
-    const x = s * 2 - 1 - 0.32 * sin(TAU * s)
-    const lift = sin(PI * s) ** 1.65
-    const pitch = -0.38 * sin(PI * s)
-    return [x, lift, pitch]
+    return floor
   }
 
   update(inp: PoseInput) {
+    const { time: t, reaction, dance, walkPhase } = inp
     const r = this.rig
-    const t = inp.time
-    const dance = inp.dance
-    const dBlend = dance ? dance.blend : 0
-    const idle = 1 - dBlend
-
-    const roll = inp.reaction.roll
-    const rollGather = roll.gather
-    let [sit, loaf, walk, stand] = inp.weights
-    if (rollGather > 0 && dBlend < 0.01) {
-      sit *= 1 - rollGather
-      walk *= 1 - rollGather
-      stand *= 1 - rollGather
-      loaf = loaf + (1 - loaf) * rollGather
-    }
-    if (dance) {
-      const ds = dance.seat
-      sit = sit * (1 - ds) + dance.baseSit * ds
-      stand = stand * (1 - ds) + (1 - dance.baseSit) * ds
-      loaf *= 1 - ds
-      walk *= 1 - ds
-    }
-
+    const { roll } = reaction
+    const turn = smoothstep(0, 1.58, roll.phase)
+    const side = roll.side
+    const gather = roll.gather
+    const d = dance ? dance.blend * (1 - gather) : 0
+    const seat = dance?.seat ?? 0
+    const sit = (inp.weights[0] * (1 - seat) + (dance?.baseSit ?? 0) * seat) * (1 - gather)
+    const loaf = inp.weights[1] * (1 - seat) * (1 - gather) + gather
     const rest = sit + loaf
-    const wActive = walk * inp.walkSpeed
-    const pet = inp.petIntensity * idle
+    const walk = inp.weights[2] * inp.walkSpeed * (1 - gather) * (1 - seat)
+    const pet = inp.petIntensity * (1 - d)
+    const calico = r.modelKey === 'calico-cat'
+    const kitten = r.modelKey === 'realistic-kitten'
+    const dango = r.modelKey === 'dango'
+    const scaledAdult = inp.morph.frame === 'adult' && !dango
+    const stance = scaledAdult ? 1 - turn : 0
+    const legRise = (inp.morph.legLength - 1) * 0.107 * (1 - rest)
+    const girth = inp.morph.frame ? (inp.morph.chonkiness - 1.08) * 0.71 : 0
+    const belly = r.bellyY ?? 0.09
+    const breath = 0.0015 * sin(t * 2.3) + 0.00025 * sin(t * 4.6 - 0.8)
+    const stride = TAU * walkPhase
+    const sway = (dango ? .005 : .0038) * walk * sin(stride)
+    const bob = 0.0028 * walk * cos(2 * stride)
+    const bend = inp.turnRate * walk
+    const look = 1 - turn
+    const bounce = (dance?.bodyBounce ?? 0) * d
 
-    const breath = (sin(2.15 * t) + 0.18 * sin(4.3 * t - 0.7)) * 0.0018
-    const walkBob = wActive * 0.0045 * cos(inp.walkPhase * TAU * 2)
-    const walkSway = wActive * 0.0055 * sin(inp.walkPhase * TAU)
-    const turnBend = inp.turnRate * wActive * 0.25
-
-    // Proportionally calibrated pelvis & chest motion for real 19.5k-tri GLB anatomy!
-    const pelvisDropSit = Math.min(0.086, Math.max(0.055, r.pelvis[1] - 0.086))
-    const pelvisDropLoaf = Math.min(0.090, Math.max(0.060, r.pelvis[1] - 0.082))
-    const chestDropLoaf = Math.min(0.086, Math.max(0.056, r.chest[1] - 0.088))
-
-    const hipPos: Vec3 = [
-      r.pelvis[0] + 0.024 * sit + 0.010 * loaf,
-      r.pelvis[1] - pelvisDropSit * sit - pelvisDropLoaf * loaf + walkBob + breath,
-      walkSway
-    ]
-    const chestPos: Vec3 = [
-      r.chest[0] - 0.018 * sit - 0.008 * loaf,
-      r.chest[1] - 0.014 * sit - chestDropLoaf * loaf + walkBob * 0.7 - 0.003 * wActive + breath * 1.35,
-      -0.75 * walkSway + turnBend * 0.032
-    ]
-
-    let bodySpinYaw = 0
-    if (dance) {
-      hipPos[0] += dance.hipShiftX * dBlend * 0.75
-      hipPos[1] += dance.bodyBounce * dBlend * 0.85
-      hipPos[2] += dance.hipSway * dBlend * 0.85
-      chestPos[0] += dance.chestShiftX * dBlend * 0.75
-      chestPos[1] += (dance.bodyBounce + dance.chestLift * 0.65) * dBlend
-      chestPos[2] += dance.chestSway * dBlend * 0.85
-      bodySpinYaw = dance.spin * dBlend
-    }
-
-    const rollPhase = dBlend > 0.05 ? 0 : roll.phase
-    const rollShoulder = smoothstep(0.04, 0.82, rollPhase)
-    const rollHaunch = smoothstep(0.20, 1.05, rollPhase)
-    const rollBack = smoothstep(0.70, 1.52, rollPhase)
-    const rollSide = roll.side
-    const rock = rollBack * (0.045 * sin(1.9 * t) + 0.02 * sin(0.9 * t))
-
-    const chestRollAngle = -rollSide * (1.35 * rollShoulder + 1.08 * rollBack + rock)
-    const hipRollAngle = -rollSide * (1.25 * rollHaunch + 0.74 * rollBack + rock * 0.9)
-
-    if (rollPhase > 0) {
-      chestPos[1] += -0.006 * rollShoulder + 0.012 * rollBack
-      chestPos[2] -= rollSide * (0.032 * rollShoulder + 0.030 * rollBack)
-      hipPos[1] += -0.006 * rollHaunch + 0.008 * rollBack
-      hipPos[2] -= rollSide * (0.026 * rollHaunch + 0.022 * rollBack)
-    }
-
-    const spinM = bodySpinYaw ? rotY(bodySpinYaw) : ID3
-    const pivotCenter: Vec3 = [0.01, 0, 0]
-    const applySpinPos = (p: Vec3): Vec3 =>
-      bodySpinYaw ? add(pivotCenter, applyM(spinM, sub(p, pivotCenter))) : p
-
-    // Graceful sitting spine incline (~22-25° — looks super elegant and keeps mesh completely tear-free!)
-    const hipPitch = 0.36 * sit + 0.04 * loaf + (dance ? dance.torsoLean * 0.35 * dBlend : 0)
-    const chestPitch = 0.24 * sit + 0.04 * loaf + (dance ? dance.torsoLean * 0.75 * dBlend : 0)
-    const chestYaw = turnBend + (dance ? dance.shoulderTwist * 0.85 * dBlend : 0)
-    const chestRollDance = dance ? dance.shoulderRoll * 0.85 * dBlend : 0
-
-    let pelvisM = compose(spinM, compose(rotX(hipRollAngle + walkSway * 1.2), rotZ(hipPitch)))
-    pelvisM = scaleM(pelvisM, 1.0, 1.0, 1.0 + 0.06 * sit + 0.10 * loaf * (1 - rollHaunch))
-
-    let chestM = compose(
-      spinM,
-      compose(rotY(chestYaw), compose(rotX(chestRollAngle + chestRollDance - walkSway * 1.3), rotZ(chestPitch)))
-    )
-    chestM = scaleM(chestM, 1.0, 1.0, 1.0 + 0.08 * loaf * (1 - rollShoulder))
-
-    const hipW = applySpinPos(hipPos)
-    const chestW = applySpinPos(chestPos)
-    const spineW = mix(hipW, chestW, 0.5)
-
-    this.writeBone(0, r.pelvis, hipW, pelvisM)
-    const spineAlign = alignMatRigid(sub(r.chest, r.pelvis), sub(chestW, hipW), 0.05)
-    const spineM = compose(spineAlign, rotX((hipRollAngle + chestRollAngle) * 0.5))
-    this.writeBone(1, r.spine, spineW, spineM)
-    this.writeBone(2, r.chest, chestW, chestM)
-
-    const atChest = (p0: Vec3): Vec3 => add(chestW, applyM(chestM, sub(p0, r.chest)))
-    const atPelvis = (p0: Vec3): Vec3 => add(hipW, applyM(pelvisM, sub(p0, r.pelvis)))
-
-    // Head & Neck anchored strictly to model's exact bind offset `sub(r.head, r.chest)`!
-    const bindHeadOff = sub(r.head, r.chest)
-    const headBase = add(chestPos, [
-      bindHeadOff[0] - 0.006 * sit - 0.008 * loaf + 0.008 * wActive,
-      bindHeadOff[1] - 0.008 * sit - 0.006 * loaf - 0.010 * wActive + 0.0018 * sin(1.7 * t) + pet * 0.004,
-      -0.002 * walkSway + 0.003 * pet * sin(2.6 * t)
+    // Load the rear haunches first. On a loaf both shoulder blades descend,
+    // with a little extra width as the ribcage settles on the forelegs.
+    const settle = dango ? smoothstep(0,0.30,turn) * (1-smoothstep(0.55,0.83,turn)) : 0
+    const hipDrop = dango ? .106 * sit + .104 * loaf - .005 * turn : (belly + (calico ? 0.003 : 0.009)) * rest - 0.045 * turn
+    const chestDrop = dango ? -.005 * sit + .101 * loaf - .007 * turn : 0.011 * sit + (belly + 0.001) * loaf - 0.037 * turn
+    const hip = add(r.pelvis, [
+      (dango ? .043 : .035) * sit + .007 * loaf - (0.024 + 0.011 * sit) * stance + (dance?.hipShiftX ?? 0) * d * 0.55,
+      -hipDrop + legRise + stance * (0.014 * (1 - rest) - 0.009 * sit) + bob + breath * 0.25 + bounce * (dango && bounce<0 ? .45-.245*sit : .45),
+      sway + (dance?.hipSway ?? 0) * d * 0.54
     ])
-    const headPos: Vec3 = [...headBase]
+    const chest = add(r.chest, [
+      (dango ? -.041 : -.016) * sit + .004 * loaf + 0.021 * stance + (dance?.chestShiftX ?? 0) * d * 0.65,
+      -chestDrop + legRise + stance * (0.004 + 0.034 * sit - 0.009 * loaf) - 0.003 * walk - bob + breath + bounce * 0.75 + (dance?.chestLift ?? 0) * d * 0.55,
+      -sway + (dance?.chestSway ?? 0) * d * 0.6
+    ])
+    const hipPitch = sit * (dango ? .47 : .32) + (dango ? .215*(loaf-turn) : 0)
+    const lean = d * (dance?.torsoLean ?? 0)
+    const hipM = scaleM(compose(rotY(-bend * 0.10), rotZ(hipPitch)), 1 + 0.12 * stance, 1 + 0.04 * stance, 1 + girth + (dango ? .069 : .04) * rest + 0.16 * stance + 0.18 * sit * stance)
+    // Bring the sternum over the elbows as the scapulae slide back.
+    const sitLift = dango ? sit : 0
+    const chestM = scaleM(compose(rotY(bend * 0.13 + (dance?.shoulderTwist ?? 0) * d * 0.65),
+      compose(rotX((dance?.shoulderRoll ?? 0) * d * 0.68), rotZ(sit * (dango ? .25 : .24) + lean * 0.55))),
+      1 + .08 * stance - .08 * sitLift, 1 + .06 * stance, 1 + girth + .045 * loaf + .18 * stance - .088 * sitLift)
+    const spine = mix(hip, chest, 0.5)
+    spine[1] += (dango ? .015 : .009) * sit + (dango ? -.004 : .005) * loaf
+    const spinePitch = Math.atan2(chest[1] - hip[1], chest[0] - hip[0]) -
+      Math.atan2(r.chest[1] - r.pelvis[1], r.chest[0] - r.pelvis[0])
+    this.writeBone(0, r.pelvis, hip, hipM)
+    this.writeBone(1, r.spine, spine, scaleM(rotZ(spinePitch), 1 + 0.13 * stance, 1, 1 + girth + 0.12 * stance + (dango ? .194*sit+.045*loaf : 0)))
+    this.writeBone(2, r.chest, chest, chestM)
 
-    let headYaw =
-      inp.lookX * 0.48 +
-      0.042 * sin(t * 0.88) +
-      0.018 * sin(t * 1.45) +
-      turnBend * 1.0 +
-      0.09 * pet * sin(t * 2.5)
-    let headPitch =
-      0.025 +
-      0.055 * sit +
-      inp.lookY * 0.30 +
-      0.022 * sin(t * 1.5) -
-      0.05 * wActive -
-      0.02 * loaf +
-      pet * (0.14 + 0.035 * sin(t * 3.2))
-    let headRoll = 0.030 * sin(t * 0.82) + 0.065 * pet * sin(t * 2.6)
-
-    if (dance) {
-      headPos[0] += dance.headShiftX * dBlend * 0.7
-      headPos[1] += dance.headBobY * dBlend * 0.75
-      headPos[2] += dance.headSwayZ * dBlend * 0.75
-      headYaw = headYaw * idle + dance.headYaw * dBlend * 0.85
-      headPitch = headPitch * idle + dance.headPitch * dBlend * 0.75
-      headRoll = headRoll * idle + dance.headRoll * dBlend * 0.85
+    // A relaxed gaze with a small nuzzle. The skull stays rigid, and the
+    // neck takes up the change in angle when the chin comes down to rest.
+    const head = add(chest, sub(r.head, r.chest))
+    head[0] += (calico ? 0.023 : 0.003) - 0.009 * sit + 0.011 * loaf + 0.014 * walk + 0.018 * turn
+    head[1] += (calico ? -0.012 : -0.004) - 0.013 * walk - 0.014 * loaf + 0.0025 * pet +
+      0.0013 * sin(t * 1.7) + bob * 0.65
+    if (dango) {
+      head[0] -= .017 * sit + .004 * walk
+      head[1] += .009 * sit - .030 * loaf - .004 * walk + .007 * (loaf-turn)
     }
-
-    if (rollPhase > 0) {
-      const tip = smoothstep(0, 0.72, rollPhase)
-      headYaw = headYaw * (1 - tip) + (rollSide * 0.40 + inp.lookX * 0.35) * tip
-      headPitch = headPitch * (1 - tip) + (0.12 + pet * 0.10) * tip
-      headRoll = headRoll * (1 - tip) - rollSide * (1.20 * tip + 0.50 * rollBack)
-      headPos[1] = headPos[1] * (1 - tip) + (0.072 + 0.008 * rollBack) * tip
-      headPos[2] -= rollSide * 0.020 * tip
-    }
-
-    const headW = applySpinPos(headPos)
-    const headM = compose(spinM, compose(rotY(headYaw), compose(rotZ(headPitch), rotX(headRoll))))
-    const neckW = mix(chestW, headW, 0.48)
-    const neckM = compose(
-      spinM,
-      compose(rotY(headYaw * 0.45), compose(rotZ(headPitch * 0.45 + 0.14 * sit), rotX((chestRollAngle + headRoll) * 0.5)))
-    )
-    this.writeBone(3, r.neck, neckW, neckM)
-    this.writeBone(4, r.head, headW, headM)
-
-    // Keep bone 5 rigidly aligned with head for closed-mouth realistic GLBs (subtle chin nod on meow!)
-    const jawAngle = max(inp.reaction.meowJaw, dance ? dance.jawOpen * dBlend : 0) * 0.08
-    const jawOriginW = add(headW, applyM(headM, sub(r.jaw, r.head)))
-    this.writeBone(5, r.jaw, jawOriginW, compose(headM, rotZ(-jawAngle)))
-
-    // Independent expressive ears (blissful relaxation when petted, lively flick when tapped!)
-    const earBases: [Vec3, Vec3] = [r.earL, r.earR]
+    head[0] += (0.009 - 0.021 * sit) * stance
+    head[1] += stance * (0.004 * sit - 0.024 * (1 - rest) - 0.004 * loaf)
+    head[1] += ((dango ? .092 : scaledAdult ? .120 : .138) - head[1]) * turn
+    head[2] += side * (0.007 * turn + (dango ? 0.013 * turn * turn : 0))
+    head[2] -= side * 0.027 * settle
+    head[0] += (dance?.headShiftX ?? 0) * d * 0.65
+    head[1] += (dance?.headBobY ?? 0) * d * 0.70
+    head[2] += (dance?.headSwayZ ?? 0) * d * 0.62
+    const yaw = (inp.lookX * 0.20 + 0.046 * sin(0.84 * t) + 0.026 * sin(1.39 * t)
+      - (dango ? .04 + .32 * rest : scaledAdult ? 0.39 : 0.25) * (1 - walk) + bend * 0.32) * look * (1 - d) +
+      (dance?.headYaw ?? 0) * d - (dango ? .33 : .12) * side * turn
+    const pitch = (calico ? -0.125 : scaledAdult ? -0.16 : dango ? -.023 : -0.05) + 0.02 * sit - 0.03 * walk - 0.015 * loaf +
+      (inp.lookY * 0.14 + 0.02 * sin(t * 1.5) + pet * 0.068) * look * (1 - d) +
+      ((dance?.headPitch ?? 0) * 0.68 + (scaledAdult ? 0.28 : 0.14)) * d - (dango ? .62 : .43) * turn
+    const tilt = (dango ? 0.036 : 0.028) * sin(t * 0.78) + pet * 0.046 * sin(t * 2.35) +
+      (dance?.headRoll ?? 0) * d * 0.74 + side * (dango ? .92 : scaledAdult ? .43 : .72) * turn
+    const headScale = this.isCurledBackTail || dango ? 1 : scaledAdult ? 0.722 + 0.155 * turn : kitten ? 0.97 : 1.05
+    const headM = scaleM(compose(rotX(tilt), compose(rotY(yaw), rotZ(pitch))), headScale, headScale, headScale)
+    const atHead = (p: Vec3) => add(head, applyM(headM, sub(p, r.head)))
+    const neckM = compose(rotX(tilt * 0.46), compose(rotY(yaw * 0.5), rotZ(pitch * 0.45 + 0.11 * sit)))
+    const cervical = mix(chest, head, .51)
+    // Keep the nape full when the head swings down between the shoulders.
+    // Roll support and face landmarks are still solved on the skull itself.
+    const tuckNeck = dango ? (loaf - turn) : 0
+    cervical[0] -= .008 * tuckNeck
+    cervical[1] -= .003 * tuckNeck
+    this.writeBone(3, r.neck, cervical,
+      scaleM(neckM, 1 - .18*stance, 1 - .09*stance, 1 - .21*stance + .075*tuckNeck + .026*sitLift))
+    this.writeBone(4, r.head, head, headM)
+    const jaw = max(reaction.meowJaw, (dance?.jawOpen ?? 0) * d)
+    this.writeBone(5, r.jaw, atHead(r.jaw), compose(headM, rotZ(-0.055 * jaw)))
     for (let i = 0; i < 2; i++) {
-      const sign = i === 0 ? 1 : -1
-      const flick = inp.reaction.earFlick[i]
-      const idleTwitch = sin(t * 2.0 + i * 2.5) * 0.022
-      const danceBounce = dance ? dance.earBounce * dBlend * sign * 0.75 : 0
-      const spread = (0.02 + idleTwitch + pet * 0.18 + flick * 0.36) * sign + danceBounce
-      const pitch = -0.14 * pet - 0.42 * flick - (dance ? absVal(dance.earBounce) * 0.25 * dBlend : 0)
-      const earM = compose(headM, compose(rotX(spread), rotZ(pitch)))
-      const earW = add(headW, applyM(headM, sub(earBases[i], r.head)))
-      this.writeBone(6 + i, earBases[i], earW, earM)
+      const ear = i ? r.earR : r.earL
+      const flick = reaction.earFlick[i]
+      const spread = (i ? -1 : 1) * ((dango ? 0.032 : 0) + stance * 0.115 + 0.018 * sin(t * 2 + i * 2.5) + pet * 0.09 +
+        flick * 0.27 + (dance?.earBounce ?? 0) * d * 0.65)
+      const style = inp.morph.earStyle
+      const fold = style === 'folded' ? -1.08 : style === 'floppy' ? -1.27 : 0
+      const axis = style === 'bunny' ? 1.72 : 1
+      const pinna = compose(rotX(spread), rotZ(fold - 0.07 * pet - 0.24 * flick))
+      this.writeBone(6 + i, ear, atHead(ear), compose(headM, scaleM(pinna, 1, axis, 1)))
     }
 
-    // Tail
-    this.solveTail(t, rest, loaf, wActive, pet, atPelvis, pelvisM, rollPhase, rollSide, inp.reaction.tailSwish, dance, dBlend)
-
-    // All 4 articulated limbs with 100% WATERTIGHT rigid-joint IK (ZERO paw detachment EVER!)
-    this.solveLegs(
-      t, sit, loaf, wActive, inp.walkPhase,
-      atChest, atPelvis, chestM, pelvisM,
-      rollPhase, rollSide, rollBack,
-      inp.reaction.pawReflex,
-      dance, dBlend, spinM, applySpinPos
-    )
+    this.poseLegs(inp, sit, loaf, walk, turn, d, hip, chest)
+    if (!dango) this.poseTail(inp,rest,walk,pet,turn,d,hip,hipM)
+    else if (turn===0) this.sacralTail(inp,rest,walk,pet,turn,d,0)
+    else {
+      // Initialise the contact pass in the sacral frame. Solve the
+      // complete chain once the pelvis has reached its rolled pose.
+      for (let b=8;b<=13;b++) this.matrices[b].copy(this.matrices[0])
+    }
+    if (turn > 0) {
+      // Shoulder leads the pelvis. The head and tail can settle separately.
+      const angle = -side * turn * (1.98 + (dango ? .39 : scaledAdult ? .53 : 0) * turn + .035 * sin(1.65*t))
+      const lag = dango ? side * .105 * sin(PI*turn) : 0
+      for (let b=0; b<this.matrices.length; b++) {
+        const rear = b===0 || (b>=8 && b<=13) || b>=20
+        const a = angle + (rear ? lag : b===1 ? 0 : -lag)
+        this.globalPose.makeRotationX(a)
+        this.globalPose.setPosition(0, (cos(angle)-cos(a))*spine[1], -sin(a)*spine[1]-side*.024*turn)
+        this.matrices[b].premultiply(this.globalPose)
+      }
+      if (dango && this.contact) {
+        const low=[Infinity,Infinity,Infinity,Infinity]
+        this.lowestY(low)
+        const settle=smoothstep(.02,.45,turn)
+        const floor=min(low[0],low[3])
+        for(let b=3;b<=7;b++) {
+          this.matrices[b].elements[13]+=(floor-low[1])*settle*(b===3 ? .58 : 1)
+        }
+        // Settling the skull can also lower a blended neck vertex.
+        // Re-query support before solving the connected tail to the floor.
+        low.fill(Infinity)
+        this.lowestY(low)
+        this.sacralTail(inp,rest,walk,pet,turn,d,min(low[0],low[1],low[3]))
+      } else if(dango) this.sacralTail(inp,rest,walk,pet,turn,d,0)
+      const offset = (.00065 - this.lowestY()) * smoothstep(0,dango ? .024 : .08,turn)
+      for (const bone of this.matrices) bone.elements[13] += offset
+    }
+    // A spin is a rigid world transform; never spin the hind legs twice.
+    if (dance && d > 0) {
+      this.globalPose.makeRotationY(dance.spin * d)
+      for (const bone of this.matrices) bone.premultiply(this.globalPose)
+    }
   }
 
-  private solveTail(
-    t: number,
-    rest: number,
-    loaf: number,
-    wActive: number,
-    pet: number,
-    atPelvis: (p: Vec3) => Vec3,
-    pelvisM: Mat3,
-    rollPhase: number,
-    rollSide: number,
-    tailSwish: number,
-    dance: DanceSample | null,
-    dBlend: number
-  ) {
-    const r = this.rig
-    const wagBoost = 1 + pet * 0.65 + tailSwish * 1.4
+  // Rotate at both landmarks so each cuff meets the paw during deep flexion.
+  private segment(index: number, a: Vec3, b: Vec3, start: Vec3, end: Vec3) {
+    const u=sub(b,a), v=sub(end,start)
+    const alpha=Math.atan2(u[1],u[0]), beta=Math.atan2(v[1],v[0])
+    const bank=Math.atan2(v[2],Math.hypot(v[0],v[1]))
+    const stretch=clamp(Math.hypot(...v)/Math.hypot(...u),index===15||index===18 ? .34 : .68,1.24)
+    const axis=compose(scaleM(compose(rotZ(beta),rotY(-bank)),stretch,1,1),rotZ(-alpha))
+    this.writeBone(index,mix(a,b,.5),mix(start,end,.5),axis)
+  }
 
-    // Curled Shiba tail rests naturally on rump — gently wags without uncurling!
-    if (this.isCurledBackTail) {
-      const rootW = atPelvis(r.tail[0])
-      const wagYaw = sin(t * (4.2 + wActive * 3.0 + tailSwish * 4.5)) * (0.18 * wagBoost + (dance ? 0.28 * dBlend : 0))
-      const wagM = compose(pelvisM, rotY(wagYaw))
-      for (let i = 0; i < 6; i++) {
-        const segW = add(rootW, applyM(wagM, sub(r.tail[i], r.tail[0])))
-        this.writeBone(8 + i, r.tail[i], segW, wagM)
+  // Keep the support pad in room coordinates during acceleration and
+  // turning. Fade any accumulated steering offset only during toe-off.
+  private plantFoot(inp: PoseInput, leg: number, foot: Vec3, walk: number) {
+    const lock = this.plants[leg]
+    const active = inp.ground && inp.weights[2] > .88 && walk > .075
+    if (!active || !inp.ground) {
+      lock.locked=false
+      lock.dx=lock.dz=lock.twist=0
+      return 0
+    }
+    const {pos,heading}=inp.ground
+    const c=cos(heading), s=sin(heading)
+    const phase=stridePhase(inp.walkPhase,leg)
+    // Aim for the midpoint of the coming support arc. This keeps the
+    // outside foot from sweeping across the inside one in a tight turn.
+    const lead = .49*inp.turnRate/(1+.67*Math.abs(inp.turnRate))
+    const x=foot[0], z=foot[2]+Math.sign(foot[2])*.009*Math.abs(inp.turnRate)
+    foot[0]=cos(lead)*x+sin(lead)*z
+    foot[2]=cos(lead)*z-sin(lead)*x
+    const other=this.plants[leg^1]
+    if(!lock.locked && other.locked){
+      const otherZ=s*(other.x-pos.x)+c*(other.z-pos.z)
+      const side=leg%2 ? -1 : 1
+      const clearance=.046-side*(foot[2]-otherZ)
+      const landing=phase<=STANCE ? 1 : smoothstep(.65,.89,phase)
+      foot[2]+=side*max(0,clearance)*landing
+    }
+    let blend=1
+    if (phase<=STANCE) {
+      if (!lock.locked) {
+        lock.x=pos.x+c*foot[0]+s*foot[2]
+        lock.z=pos.z-s*foot[0]+c*foot[2]
+        lock.yaw=heading+lead
+        lock.locked=true
       }
+      const dx=lock.x-pos.x, dz=lock.z-pos.z
+      lock.dx=c*dx-s*dz-foot[0]
+      lock.dz=s*dx+c*dz-foot[2]
+      lock.twist=Math.atan2(sin(lock.yaw-heading),cos(lock.yaw-heading))
+    } else {
+      lock.locked=false
+      blend=1-smoothstep(STANCE,.94,phase)
+    }
+    foot[0]+=lock.dx*blend
+    foot[2]+=lock.dz*blend
+    return lock.twist*blend+lead*(1-blend)
+  }
+
+  private poseLegs(inp: PoseInput, sit: number, loaf: number, walk: number, turn: number,
+    d: number, hip: Vec3, chest: Vec3) {
+    const r = this.rig
+    const { dance, reaction } = inp
+    const scaledFrame = inp.morph.frame === 'adult' && r.modelKey !== 'dango'
+    const dango = r.modelKey === 'dango'
+    const legs = [r.fl, r.fr, r.hl, r.hr]
+    const rest = sit + loaf
+    const calico = r.modelKey === 'calico-cat'
+    for (let i = 0; i < 4; i++) {
+      const front = i < 2
+      const side = i % 2 ? -1 : 1
+      const [root, joint, ankle, paw] = legs[i]
+      const b = 14 + 3 * i
+      const reflex = reaction.pawReflex[i]
+      const [step, lift, flex] = sampleStride(inp.walkPhase, i, r.legScale)
+      const tuck = (front ? loaf : rest) - 0.34 * turn
+      const shift = front ? sub(chest, r.chest) : sub(hip, r.pelvis)
+      const foot: Vec3 = [...paw]
+      const correction = calico ? (front ? -0.015 : -0.005) :
+        scaledFrame ? (front ? 0.025 : -0.027) * (1 - turn) : 0
+      foot[0] += correction + walk * step
+      foot[1] += walk * lift
+      foot[2] -= side * walk * lift * 0.17
+      let pitch = walk * flex
+      const knead = turn * sin(inp.time * (front ? 2.3 : 1.5) + i * PI)
+      const near = side === reaction.roll.side
+      const reach = turn * (near ? 1 : 0)
+      if (front) {
+        foot[0] += -0.016 * sit - 0.012 * loaf + 0.012 * turn + 0.027 * reach + 0.009 * knead
+        foot[1] += 0.008 * loaf - 0.021 * turn + 0.026 * reach + 0.009 * knead
+        foot[2] += side * ((0.029 - Math.abs(paw[2])) * sit +
+          (0.024 - Math.abs(paw[2])) * loaf + turn * 0.012)
+        if (dango) {
+          foot[0] -= .004 * sit + .018 * (loaf-turn)
+          foot[1] -= .008 * (loaf-turn) + (.026 + .011*Number(near))*turn*turn
+          foot[2] -= side * .007 * sit
+          pitch += .42 * (loaf-turn) - .19*turn + .09*knead
+        }
+        pitch += -0.42 * loaf + 0.64 * turn - 0.76 * reach - 0.12 * knead
+        if (dance) {
+          const reach = i === 0 ? dance.leftPaw : dance.rightPaw
+          foot[0] += (reach[0] - 0.115) * d * 0.9
+          foot[1] += (reach[1] - 0.016) * d * 0.77
+          foot[2] += side * (Math.abs(reach[2]) - 0.036) * d * 0.64
+          pitch += reach[3] * d * 0.72
+        }
+      } else {
+        foot[0] += 0.087 * sit + 0.061 * loaf - 0.057 * turn + 0.034 * reach + 0.008 * knead
+        foot[1] += 0.002 * rest - 0.018 * turn + 0.019 * reach + 0.006 * knead
+        pitch += 0.32 * turn - 0.36 * reach
+        foot[2] += side * 0.009 * rest - 0.009 * turn * reaction.roll.side
+        const stepOffset = (dance?.hindStep ?? 0) * side * d
+        foot[0] += stepOffset * 0.012
+        foot[1] += max(0, stepOffset) * 0.014
+      }
+      if (dango && !front) {
+        foot[0] -= .007*sit - .004*loaf + .018*turn*(near ? 1 : -1)
+        foot[1] -= .001*rest + .012*turn*turn
+        foot[2] -= side*(.011*sit+.006*loaf)
+      }
+      if (dango && turn > 0) {
+        // Let the supporting ankle tuck under the hip as the cat rolls.
+        // Otherwise the outstretched hind paw acts as a prop, lifting the
+        // shoulders and rib cage for the middle third of the roll.
+        const curl = smoothstep(0, 0.34, turn) * (1 - smoothstep(0.56, 0.86, turn))
+        if (!near) {
+          foot[2] -= side * curl * (front ? 0.009 : 0.031)
+          foot[1] += curl * (front ? .026 : .039)
+        }
+      }
+      if (scaledFrame || dango) {
+        // Rest on the shoulder, with one loose hind leg and two flexed wrists.
+        const stretch = turn * turn * (r.modelKey === 'dango' ? 0.53 : 1)
+        foot[0] += (front ? -0.011 : near ? -0.061 : -0.014) * stretch
+        foot[1] -= (front ? 0.024 : 0.017) * stretch
+        foot[2] += side * (front ? -0.008 : near ? 0.022 : 0.009) * stretch
+        pitch += (front ? 0.16 : near ? -0.30 : 0.10) * stretch
+      }
+      foot[0] += (front ? -0.014 : 0.014) * reflex
+      foot[1] += 0.038 * reflex
+      foot[2] += side * 0.006 * reflex
+      pitch -= 0.35 * reflex
+
+      if (dango) {
+        const twist=this.plantFoot(inp,i,foot,walk)
+        const pawFrame=compose(rotY(twist),rotZ(pitch))
+        const swing = step*walk
+        const fold = loaf-turn
+        const base = add(root,shift)
+        const delta = sub(foot,paw)
+        base[0] += swing*.19 + (front ? .013*sit : 0)
+        let hinge: Vec3, cuff: Vec3
+        if (front) {
+          cuff = add(foot, applyM(pawFrame, sub(ankle,paw)))
+          hinge = [joint[0]-.014*sit-.035*fold-.010*turn+swing*.57+.25*d*delta[1],
+            joint[1]-.078*fold-.064*turn+.26*(delta[1]-.006*fold),
+            joint[2]+side*(-.007*fold-.007*sit)+.55*delta[2]]
+        } else {
+          base[2] += side*.003*rest
+          hinge = [joint[0]+.057*sit+.031*fold+.014*turn+swing*.43,
+            joint[1]-.049*sit-.058*fold-.069*turn+.32*lift*walk,
+            joint[2]+side*(.007*sit+.006*loaf)+.37*delta[2]]
+          cuff = [ankle[0]+.049*sit+.038*fold-.021*turn+swing*.85,
+            ankle[1]-.045*rest+.92*delta[1]+.004*turn,foot[2]]
+          this.segment(24+i,ankle,paw,cuff,foot)
+        }
+        this.segment(b,root,joint,base,hinge)
+        this.segment(b+1,joint,ankle,hinge,cuff)
+        this.writeBone(b+2,paw,foot,pawFrame)
+        continue
+      }
+      // The binding already includes the model's natural stance. Interpolate
+      // an authored fold of the elbow and hock, rather than forcing a second
+      // IK solution onto an almost straight limb at full extension.
+      const delta = sub(foot, paw)
+      const swing = delta[0] - correction - (front ? -0.016 * sit - 0.012 * loaf : 0.087 * sit + 0.061 * loaf)
+      const upperAngle = (front ? -0.30 * loaf : 0.32 * rest) + 3.1 * swing
+      const upper = add(root, shift)
+      upper[0] += swing * 0.20
+      if (scaledFrame && !front) {
+        upper[0] += 0.025 * sit
+        upper[2] += 0.024 * side * sit
+      }
+      upper[2] += side * tuck * 0.007
+      upper[1] += 0.16 * delta[1] + 0.006 * tuck
+      const haunch = scaledFrame && !front ? sit : 0
+      this.writeBone(b, root, upper, scaleM(rotZ(upperAngle), 1 + 0.28 * haunch, 1, 1 + 0.14 * haunch))
+
+      // Use the middle of the visible forearm/shin as pivot so the upper
+      // surface meets the shoulder and the wrist stays close to its paw.
+      const mid = mix(ankle, joint, 0.44)
+      const lower = add(mid, mix(delta, shift, 0.32))
+      lower[0] += (front ? -0.013 : -0.016) * tuck
+      lower[1] += 0.26 * delta[1] - 0.010 * tuck
+      lower[2] += side * (front ? 0.01 : 0.005) * tuck
+      const fold = front ? 0.97 * tuck : -0.52 * tuck
+      const lowerAngle = fold + 6.0 * swing + (front ? 3.2 : -2.5) * delta[1] - 0.07 * sit
+      const slender = scaledFrame ? 1 - turn : 0
+      if (front) lower[0] += 0.004 * slender * sit
+      this.writeBone(b + 1, mid, lower, scaleM(rotZ(lowerAngle), 1 - 0.10 * slender, 1, 1 - 0.13 * slender))
+      this.writeBone(b + 2, paw, foot, scaleM(rotZ(pitch), 1 - 0.07 * slender, 1, 1 - 0.12 * slender))
+      if (!front) {
+        const heel = add(ankle, delta)
+        heel[0] -= (0.033 * sit + 0.027 * loaf - 0.022 * turn) + swing * 0.18
+        heel[1] += (0.023 - ankle[1]) * tuck
+        this.writeBone(26 + i - 2, ankle, heel, rotZ(0.85 * tuck + 3.2 * swing))
+      }
+    }
+  }
+
+
+  /** Rotation-minimising transport. Bone 8 starts on the transformed
+   * pelvis. Each subsequent bone starts exactly at its predecessor's
+   * end, bending towards the support plane without an axial counter-roll. */
+  private sacralTail(inp: PoseInput, rest: number, walk: number, pet: number, turn: number,
+    d: number, floor: number) {
+    const {time,reaction,dance}=inp
+    const tail=this.rig.tail
+    const [origin,seg,tangent,goal,offset,root]=this.tailVectors
+    const matrix=this.tailBasis, bend=this.tailBend
+    origin.fromArray(tail[0]).applyMatrix4(this.matrices[0])
+    const frame=this.tailFrame.setFromRotationMatrix(matrix.extractRotation(this.matrices[0]))
+    const lifted=[0,.80,1.34,1.55,2.05,2.69]
+    const wrap=[0,.62,1.41,2.21,2.99,3.46]
+    const drape=[0,.24,.55,.93,1.38,1.84]
+    const descent=[0,.52,.83,.78,.39,.10]
+    for(let i=0;i<6;i++){
+      const u=i/5
+      root.fromArray(tail[i])
+      seg.fromArray(tail[i+1]).sub(root)
+      const len=seg.length()
+      const wave=sin(1.53*time-1.55*u)+.33*sin(.89*time-2.13*u)
+      const wag=wave*(.13+.062*walk)+.15*walk*sin(TAU*inp.walkPhase-4.6*u)
+        + .19*reaction.tailSwish*sin(time*3.2-u)
+      const beat=d*sin((dance?.beatPhase??0)*PI-1.4*u)
+      if(i===0){
+        // A small sagittal flexion follows the rump, including during roll.
+        frame.multiply(bend.setFromAxisAngle(goal.set(0,0,1),.16*rest+.105*walk))
+      } else {
+        const az=(rest-turn)*wrap[i]+turn*reaction.roll.side*drape[i]
+          +u*((1-.72*rest+.27*turn)*wag+.16*(dance?.tailSwing??.8)*beat)
+        const clearance=.0171-.0046*u
+        const reach=clamp((floor+clearance-origin.y)/len,-1,1)
+        const falling=max(-descent[i],Math.asin(reach))
+        const standing=lifted[i]+.055*wave*u-.24*walk+u*(.035*pet+.06*beat)
+        const elevation=standing*(1-rest)+falling*rest
+        const balance=.25*(1-rest)*smoothstep(0,.52,u)*sin(1.15*time-u*1.7)
+        goal.set(-cos(az)*cos(elevation),sin(elevation),sin(az)*cos(elevation)+balance).normalize()
+        tangent.copy(seg).normalize().applyQuaternion(frame)
+        frame.premultiply(bend.setFromUnitVectors(tangent,goal)).normalize()
+      }
+      matrix.makeRotationFromQuaternion(frame)
+      offset.copy(root).applyQuaternion(frame)
+      matrix.setPosition(origin.x-offset.x,origin.y-offset.y,origin.z-offset.z)
+      this.matrices[8+i].copy(matrix)
+      origin.add(seg.applyQuaternion(frame))
+    }
+  }
+
+  /** Curve the ringed tail from the base, keeping widths independent of length.
+   * Elevation and azimuth are relative to the rear-facing horizontal. */
+  private longTail(inp: PoseInput, origin: Vec3, rest: number, walk: number, pet: number, turn: number, d: number) {
+    const { time, reaction, dance } = inp
+    const tail = this.rig.tail
+    const folded = rest - turn
+    const balance = 1 - rest
+    const raised = [0.52,1.01,1.42,1.66,2.02,2.76]
+    const lowered = [-.66,-.94,-.5,-.06,0,.018]
+    const wrap = [.83,1.48,2.10,2.68,3.12,3.56]
+    const lying = [-.33,-.29,-.11,-.02,.09,.19]
+    const lengths = [0.037, 0.048, 0.052, 0.056, 0.057, 0.050]
+    for (let i = 0; i < 6; i++) {
+      const seg = sub(tail[i + 1], tail[i])
+      const size = Math.hypot(...seg)
+      const a = Math.atan2(seg[1], -seg[0])
+      const u = i / 5
+      const wave = sin(1.53 * time - u * 1.55) + 0.33 * sin(0.89 * time - u * 2.13)
+      const wag = wave * (0.13 + 0.062 * walk) + 0.19 * reaction.tailSwish * sin(time * 3.2 - u)
+      const beat = d * sin((dance?.beatPhase ?? 0) * PI - u * 1.4)
+      const azimuth = folded * wrap[i] + (balance + 0.28 * folded + turn) * wag * u +
+        (dance?.tailSwing ?? .8) * .16 * beat * u + turn * reaction.roll.side * (.16 + .74 * u)
+      let elevation = balance * (raised[i] + 0.055 * wave * u - .10 * walk) +
+        folded * lowered[i] + lying[i] * turn + u * (0.035 * pet + 0.06 * beat)
+      const length = lengths[i] * (1 - 0.16 * turn - 0.22 * balance)
+      if (elevation < 0) {
+        // Bring each resting ring up to the floor before the next is attached.
+        const clearance = 0.024 + 0.002 * sin(PI * u)
+        elevation = max(elevation, Math.asin(clamp((clearance - origin[1]) / length, -1, 0)))
+      }
+      const radius = 1.14 + 0.26 * sin(PI * u) + 0.40 * u
+      const frame = compose(rotX(turn * reaction.roll.side * 2.13),
+        compose(rotY(azimuth), rotZ(-elevation)))
+      const m = compose(scaleM(frame, length / size, radius, radius), rotZ(a))
+      this.writeBone(8 + i, tail[i], origin, m)
+      origin = add(origin, applyM(m, seg))
+    }
+  }
+
+  private poseTail(inp: PoseInput, rest: number, walk: number, pet: number, turn: number,
+    d: number, hip: Vec3, hipM: Mat3) {
+    const { time: t, dance, reaction } = inp
+    const r = this.rig
+    const calico = r.modelKey === 'calico-cat'
+    const kitten = r.modelKey === 'realistic-kitten'
+    const shiba = this.isCurledBackTail
+    let origin = add(hip, applyM(hipM, sub(r.tail[0], r.pelvis)))
+    if (inp.morph.frame === 'adult') {
+      this.longTail(inp, origin, rest, walk, pet, turn, d)
       return
     }
-
-    let prevPos = atPelvis(r.tail[0])
-    let frame = pelvisM
-
+    // The oscillators run at fixed frequencies. Acceleration, stopping and
+    // petting modulate amplitude only, never the phase accumulated since load.
+    const sweep = rest - turn
+    const amplitude = (shiba ? 0.20 : 0.095) + 0.045 * walk + 0.05 * pet
     for (let i = 0; i < 6; i++) {
-      const a = r.tail[i]
-      const b = r.tail[i + 1]
-      const segVec = sub(b, a)
-      const segLen = max(0.012, len(segVec))
-      const bindDir = unit(applyM(pelvisM, segVec))
-      const ph = t * (2.0 + wActive * 1.6 + tailSwish * 2.2) - i * 0.45
-
-      // Blend organically from each GLB's own graceful sculpted tail posture (+ lively wag!)
-      const swayZ = (0.16 * wagBoost * sin(ph) + 0.14 * wActive * sin(t * 3.5 - i * 0.4)) * (0.4 + 0.6 * (i / 5))
-      const standDir = unit([
-        bindDir[0] + 0.05 * sin(ph),
-        bindDir[1] + 0.14 * wActive + 0.06 * pet,
-        bindDir[2] + swayZ
-      ])
-
-      // Sitting / loafing: cozy relaxed gentle sweep near the floor (follows cat's natural curve cleanly!)
-      const curlSign = bindDir[2] < -0.15 ? -1 : 1
-      const sitDir = unit([
-        bindDir[0] * 0.65 - 0.28,
-        Math.min(bindDir[1] * 0.45, -0.12 + 0.06 * i),
-        bindDir[2] * 0.55 + curlSign * (0.35 + 0.12 * i) * (1 - 0.15 * loaf) + swayZ * 0.6
-      ])
-
-      let dir = unit(mix(standDir, sitDir, rest * 0.72))
-
-      if (dance) {
-        const dPh = dance.beatPhase * TAU - i * 0.50
-        const dDir = unit([
-          bindDir[0] + 0.12 * cos(dPh),
-          bindDir[1] + 0.22 * dance.tailLift,
-          bindDir[2] + dance.tailSwing * 0.55 * sin(dPh)
-        ])
-        dir = unit(mix(dir, dDir, dBlend))
+      const u = i / 5
+      const wave = sin(t * (shiba ? 3.5 : 1.58) - u * 1.1)
+      const sway = amplitude * wave + 0.036 * sin(t * 0.87 - u * 1.7) +
+        reaction.tailSwish * 0.24 * sin(4.2 * t - u) +
+        d * (dance?.tailSwing ?? 0) * 0.25 * sin((dance?.beatPhase ?? 0) * PI - u)
+      const curl = kitten ? 2.32 * u * u * sweep : rest * (calico ? -0.18 : 0.27) * u
+      const yaw = (0.35 + 0.65 * u) * sway + curl
+      let pitch = -0.09 * walk - 0.04 * pet - 0.14 * d * (dance?.tailLift ?? 0)
+      if (calico) pitch -= rest * (1.23 - 0.22 * u)
+      else if (kitten) {
+        // Sweep the tail around the resting haunch and let the end curl
+        // along the floor. Release the curl before rolling onto this side.
+        const folded = [0.83, 1.51, 1.90, 1.93, 1.85, 1.72]
+        pitch += sweep * folded[i] + turn * (1.27 + 0.2 * u)
       }
-
-      if (rollPhase > 0) {
-        const rf = smoothstep(0.1, 1.0, rollPhase)
-        const rDir = unit([-0.80, -0.10 + 0.04 * i, -rollSide * (0.40 + 0.22 * sin(t * 2.5 - i * 0.45))])
-        dir = unit(mix(dir, rDir, rf))
-      }
-
-      const nextPos = add(prevPos, mul(dir, segLen))
-      if (nextPos[1] < 0.024) nextPos[1] = 0.024
-
-      const restAxis = unit(segVec)
-      const curAxis = unit(sub(nextPos, prevPos))
-      const curFrameAxis = applyM(frame, restAxis)
-      frame = compose(alignMatRigid(curFrameAxis, curAxis, 0), frame)
-      this.writeBone(8 + i, a, prevPos, frame)
-      prevPos = nextPos
+      else if (r.modelKey === 'tuxedo-cat') pitch -= 0.48 * rest
+      else if (r.modelKey === 'british-shorthair-cat') pitch -= 0.31 * rest
+      else pitch += 0.14 * rest
+      pitch += 0.048 * u * sin(t * 1.24 - u * 1.85)
+      // Roll the loose end back towards the floor, without changing sides
+      // at a threshold or choosing an arbitrary axis near a 180° bend.
+      const unroll = turn * reaction.roll.side * (calico ? 1.96 : 0.92)
+      const m = shiba ? compose(hipM, rotY(sway * 0.55)) :
+        compose(rotX(unroll), compose(rotY(yaw), rotZ(pitch)))
+      this.writeBone(8 + i, r.tail[i], origin, m)
+      origin = add(origin, applyM(m, sub(r.tail[i + 1], r.tail[i])))
     }
   }
-
-  private solveLegs(
-    t: number,
-    sit: number,
-    loaf: number,
-    wActive: number,
-    walkPhase: number,
-    atChest: (p: Vec3) => Vec3,
-    atPelvis: (p: Vec3) => Vec3,
-    chestM: Mat3,
-    pelvisM: Mat3,
-    rollPhase: number,
-    rollSide: number,
-    rollBack: number,
-    pawReflex: [number, number, number, number],
-    dance: DanceSample | null,
-    dBlend: number,
-    spinM: Mat3,
-    applySpinPos: (p: Vec3) => Vec3
-  ) {
-    const r = this.rig
-    const ls = r.legScale
-
-    // --- FRONT LEGS (0 = FL bones 14,15,16; 1 = FR bones 17,18,19) ---
-    const frontConfigs: Array<[number, [Vec3, Vec3, Vec3, Vec3], number]> = [
-      [0, r.fl, 1],
-      [1, r.fr, -1]
-    ]
-    for (const [legIdx, joints, side] of frontConfigs) {
-      const [sh0, el0, wr0, paw0] = joints
-      const boneBase = legIdx === 0 ? 14 : 17
-      const [slide, lift, footPitch] = this.stride(walkPhase, legIdx)
-      const strideLen = 0.064 * ls
-
-      const root = atChest(sh0)
-      const wrFromPaw = sub(wr0, paw0)
-
-      // Exact anatomical paw targets derived from THIS GLB's bind paw `paw0`!
-      const standPaw: Vec3 = [paw0[0] + wActive * slide * strideLen, paw0[1] + wActive * lift * 0.026 * ls, paw0[2]]
-      const sitPawZ = side * Math.min(Math.abs(paw0[2]), 0.030)
-      const sitPaw: Vec3 = [paw0[0] - 0.008, paw0[1], sitPawZ]
-      const loafPaw: Vec3 = [paw0[0] - 0.016, paw0[1] + 0.008, side * Math.min(Math.abs(paw0[2]) * 0.65, 0.022)]
-
-      let pawTarget = add(add(mul(standPaw, max(0, 1 - sit - loaf)), mul(sitPaw, sit)), mul(loafPaw, loaf))
-
-      let pawExtraPitch = footPitch * wActive
-      if (dance) {
-        const dp = legIdx === 0 ? dance.leftPaw : dance.rightPaw
-        // Map dance paw delta proportionally relative to this GLB's real front paw position!
-        const danceTarget: Vec3 = [
-          paw0[0] + (dp[0] - 0.115) * 0.85,
-          paw0[1] + (dp[1] - 0.016) * 0.75,
-          side * (Math.abs(paw0[2]) + (Math.abs(dp[2]) - 0.036) * 0.7)
-        ]
-        pawTarget = mix(pawTarget, danceTarget, dBlend)
-        pawExtraPitch = pawExtraPitch * (1 - dBlend) + dp[3] * 0.65 * dBlend
-      }
-
-      const reflex = pawReflex[legIdx]
-      if (reflex > 0.001) {
-        pawTarget = add(pawTarget, [-0.028 * reflex, 0.048 * reflex, side * 0.008 * reflex])
-        pawExtraPitch -= 0.55 * reflex
-      }
-
-      if (rollPhase > 0.02) {
-        const rf = smoothstep(0.05, 0.75, rollPhase)
-        const knead = rollBack * sin(t * 2.5 + legIdx * 2.9)
-        const localTarget: Vec3 = [
-          0.055 + 0.018 * knead,
-          -0.060 + 0.022 * knead,
-          side * Math.abs(paw0[2])
-        ]
-        const rollWorld = add(atChest(r.chest), applyM(chestM, localTarget))
-        rollWorld[1] = max(0.030, rollWorld[1])
-        pawTarget = mix(pawTarget, rollWorld, rf)
-        pawExtraPitch = pawExtraPitch * (1 - rf) - (0.50 + 0.25 * knead) * rf
-      } else {
-        pawTarget = applySpinPos(pawTarget)
-      }
-
-      // Paw rotation (gentle tuck in loaf, NEVER extreme -66° break!)
-      const pawRot = compose(
-        spinM,
-        compose(
-          rotX(rollPhase > 0.05 ? -rollSide * 0.7 * rollBack : 0),
-          rotZ(clamp(pawExtraPitch - 0.42 * loaf * (1 - rollPhase), -0.85, 0.55))
-        )
-      )
-
-      // Compute desired wrist directly from pawTarget via exact bind offset `wrFromPaw`!
-      const desiredWrist = add(pawTarget, applyM(pawRot, wrFromPaw))
-      desiredWrist[1] = max(0.018, desiredWrist[1])
-
-      const lenU = max(0.025, len(sub(el0, sh0)))
-      const lenL = max(0.025, len(sub(wr0, el0)))
-      const pole = applyM(spinM, [-1, 0.15 * rollPhase, side * 0.18])
-      const { mid: elbow, end: exactWrist } = this.solveTwoBoneIKWatertight(root, desiredWrist, lenU, lenL, pole)
-
-      // WATERTIGHT JOINT CHAIN:
-      // boneBase     (upper)   : sh0 -> root,   el0 -> elbow
-      // boneBase + 1 (forearm) : el0 -> elbow,  wr0 -> exactWrist
-      // boneBase + 2 (paw)     : wr0 -> exactWrist (pivots right AT the wrist seam -> 0.000mm detachment EVER!)
-      this.linkBoneRigid(boneBase, sh0, el0, root, elbow)
-      this.linkBoneRigid(boneBase + 1, el0, wr0, elbow, exactWrist)
-      this.writeBone(boneBase + 2, wr0, exactWrist, pawRot)
-    }
-
-    // --- HIND LEGS (2 = HL bones 20,21,22 + hock 26; 3 = HR bones 23,24,25 + hock 27) ---
-    const hindConfigs: Array<[number, [Vec3, Vec3, Vec3, Vec3], number, number, number]> = [
-      [2, r.hl, 1, 20, 26],
-      [3, r.hr, -1, 23, 27]
-    ]
-    for (const [legIdx, joints, side, boneBase, hockBone] of hindConfigs) {
-      const [hip0, kn0, hk0, paw0] = joints
-      const [slide, lift, footPitch] = this.stride(walkPhase, legIdx)
-      const strideLen = 0.062 * ls
-
-      const root = atPelvis(hip0)
-      const lenThigh = max(0.025, len(sub(kn0, hip0)))
-      const lenCrus = max(0.025, len(sub(hk0, kn0)))
-      const lenFoot = max(0.020, len(sub(paw0, hk0)))
-
-      // Stand / Walk target hock & paw derived directly from bind joints!
-      const standPaw: Vec3 = [paw0[0] + wActive * slide * strideLen, paw0[1] + wActive * lift * 0.024 * ls, paw0[2]]
-      const standHock: Vec3 = [
-        hk0[0] + wActive * slide * strideLen * 0.92,
-        hk0[1] + wActive * lift * 0.020 * ls,
-        hk0[2]
-      ]
-
-      // Sit & Loaf: hock rests cleanly beside lowered haunch on floor, hind paw extends cleanly forward by exact `lenFoot`!
-      const restZ = side * (Math.abs(paw0[2]) + 0.012)
-      const sitHock: Vec3 = [root[0] - 0.016, max(0.022, hk0[1] * 0.48), restZ]
-      const loafHock: Vec3 = [root[0] - 0.024, max(0.020, hk0[1] * 0.45), restZ]
-
-      let desiredHock = add(add(mul(standHock, max(0, 1 - sit - loaf)), mul(sitHock, sit)), mul(loafHock, loaf))
-
-      if (dance) {
-        const stepOffset = dance.hindStep * side * dBlend
-        desiredHock[0] += stepOffset * 0.018
-        desiredHock[1] += max(0, stepOffset) * 0.014
-      }
-
-      const reflex = pawReflex[legIdx]
-      if (reflex > 0.001) {
-        desiredHock = add(desiredHock, [0.020 * reflex, 0.042 * reflex, side * 0.010 * reflex])
-      }
-
-      if (rollPhase > 0.02) {
-        const rf = smoothstep(0.15, 0.92, rollPhase)
-        const kick = rollBack * sin(t * 1.55 + legIdx * 2.2)
-        const localHock: Vec3 = [-0.048 + 0.014 * kick, -0.058 + 0.014 * kick, side * Math.abs(paw0[2])]
-        const rollHock = add(atPelvis(r.pelvis), applyM(pelvisM, localHock))
-        rollHock[1] = max(0.024, rollHock[1])
-        desiredHock = mix(applySpinPos(desiredHock), rollHock, rf)
-      } else {
-        desiredHock = applySpinPos(desiredHock)
-      }
-
-      const pole = applyM(spinM, [1, 0.25, side * 0.26])
-      const { mid: knee, end: exactHock } = this.solveTwoBoneIKWatertight(root, desiredHock, lenThigh, lenCrus, pole)
-
-      // Compute exact connected hind paw position at EXACT `lenFoot` distance from `exactHock`!
-      const sitPawTarget: Vec3 = applySpinPos([exactHock[0] + lenFoot * 0.92, 0.014, exactHock[2] * 0.95])
-      const standPawW = applySpinPos(standPaw)
-      const desiredPawDir = unit(sub(mix(standPawW, sitPawTarget, clamp(sit + loaf, 0, 1)), exactHock))
-      const exactPaw = add(exactHock, mul(desiredPawDir, lenFoot))
-      if (exactPaw[1] < 0.012) exactPaw[1] = 0.012
-
-      // WATERTIGHT HIND CHAIN:
-      // thigh (boneBase)   : hip0 -> root,      kn0 -> knee
-      // crus  (boneBase+1) : kn0  -> knee,      hk0 -> exactHock
-      // hock  (hockBone)   : hk0  -> exactHock, paw0 -> exactPaw
-      // paw   (boneBase+2) : paw0 -> exactPaw   (matches hock endpoint TO 0.000mm!)
-      this.linkBoneRigid(boneBase, hip0, kn0, root, knee)
-      this.linkBoneRigid(boneBase + 1, kn0, hk0, knee, exactHock)
-      this.linkBoneRigid(hockBone, hk0, paw0, exactHock, exactPaw)
-      const pawRot = compose(spinM, rotZ(clamp(footPitch * wActive, -0.4, 0.4)))
-      this.writeBone(boneBase + 2, paw0, exactPaw, pawRot)
-    }
-  }
-}
-
-function absVal(x: number): number {
-  return x < 0 ? -x : x
 }

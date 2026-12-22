@@ -439,23 +439,14 @@ export function buildCoatCanvasFromPhoto(
           sy = 0.36 + (1 - dorsal) * 0.18
         }
       } else {
-        // Side or 3/4 view full-body photo:
-        // Direct near-1:1 correspondence between photo (x, y) and 3D anatomical (u, dorsal)!
-        const baseX = facing === 'right' ? u : 1 - u
-        // Subtle organic bilateral offset so left & right flanks feel naturally varied
-        const bioShift = side * 0.025
-        sx = Math.max(0.02, Math.min(0.98, baseX + bioShift))
-
-        // Vertical coordinate: dorsal=+1 -> top of pet (0.06..0.28), dorsal=-1 -> belly/paws (0.76..0.96)
-        // Adjust slightly for head/ears rising higher than mid-back!
-        const isHead = u > 0.72
-        const topY = isHead ? 0.06 : 0.22
-        const botY = isHead ? 0.54 : 0.94
-        const tVert = 0.5 - dorsal * 0.5 // 0 at top, 1 at bottom
-        sy = topY + (botY - topY) * tVert
+        // Project the visible flank onto the template in profile. Match
+        // the centre of the back and sample inside the outline at the feet.
+        sx = facing === 'right' ? u : 1 - u
+        sy = 0.025 + (1 - v) * 0.95
       }
 
-      // 3-tap soft fur blend + smart tiny-eye/nostril speck rejection on the face so dark photo eyes never streak the 3D muzzle!
+      // Sample a slightly wider area on the face to avoid reproducing
+      // isolated eye highlights or nose leather as coloured fur.
       const domLum = dominantColor[0] * 0.3 + dominantColor[1] * 0.59 + dominantColor[2] * 0.11
       const samples = [
         samplePetPixel(sx, sy),
@@ -464,13 +455,21 @@ export function buildCoatCanvasFromPhoto(
         samplePetPixel(sx + 0.028, sy - 0.022),
         samplePetPixel(sx - 0.028, sy + 0.022)
       ]
+      const onHead = u > 0.72 && sy < 0.48
+      if (onHead) {
+        for (let i = 0; i < 8; i++) {
+          const a = i * Math.PI / 4
+          samples.push(samplePetPixel(sx + 0.045 * Math.cos(a), sy + 0.073 * Math.sin(a)))
+        }
+      }
       let r = 0, g = 0, b = 0, wSum = 0
       for (let k = 0; k < samples.length; k++) {
         const s = samples[k]
         const sLum = s[0] * 0.3 + s[1] * 0.59 + s[2] * 0.11
         // Reject isolated dark eye/nose specks on medium/light faces (the 3D mesh already has real glossy 3D eyes & nose!)
         if (u > 0.74 && domLum > 105 && sLum < 78) continue
-        const w = k === 0 ? 0.45 : 0.14
+        if (onHead && s[0] - s[2] > 1.4 * Math.max(60, dominantColor[0] - dominantColor[2])) continue
+        const w = onHead ? 0.10 : k === 0 ? 0.45 : 0.14
         r += s[0] * w; g += s[1] * w; b += s[2] * w; wSum += w
       }
       if (wSum > 0.001) {
@@ -535,6 +534,8 @@ export function buildCustomPetProfile(opts: {
   const isBunny = opts.earStyle === 'bunny'
 
   const morph: PetMorphology = {
+    frame: opts.earStyle === 'cat' ? 'adult' : 'kitten',
+    photoProjection: opts.facing === 'front' ? 'front' : 'side',
     earStyle: opts.earStyle,
     earScale: isBunny ? 1.08 : 1.02,
     muzzleLength: isDog ? 1.32 : isBunny ? 0.92 : 1.0,

@@ -21,8 +21,8 @@ export const ROOM_THEMES: Record<RoomThemeId, RoomThemeConfig> = {
     id: 'sunroom',
     bgTop: '#fff7e8',
     bgBottom: '#e5be8f',
-    wallColor: '#f4e6d3',
-    sunDir: [0.56, 0.72, 0.40],
+    wallColor: '#d9c0ab',
+    sunDir: [0.10, 0.74, 0.67],
     sunColor: '#fff2d8',
     skyColor: '#e4ecf7',
     groundColor: '#d2a67f',
@@ -75,274 +75,320 @@ export const ROOM_THEMES: Record<RoomThemeId, RoomThemeConfig> = {
   }
 }
 
-function createOakFloorTexture(): THREE.CanvasTexture {
-  const W = 1024, H = 1024
+// The room is aligned with the opening camera. Its walls are outside the
+// walkable rectangle, including the corners and a full tail's length.
+const ROOM_YAW = Math.PI / 2 - 0.75
+const WALL_DISTANCE = 1.97
+const WINDOW_LEFT = -1.68
+const WINDOW_RIGHT = -0.51
+
+function seeded(seed: number) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+}
+
+function tile(canvas: HTMLCanvasElement) {
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  return tex
+}
+
+// Build a tile of quarter-sawn boards once. Vary the grain at three scales,
+// steering the long fibres around each knot. All X periods close at the seam.
+function createOakFloorTexture() {
+  const rand = seeded(7108)
   const canvas = document.createElement('canvas')
-  canvas.width = W
-  canvas.height = H
+  const w = canvas.width = 1536
+  const h = canvas.height = 1024
   const ctx = canvas.getContext('2d')!
-
-  ctx.fillStyle = '#dec096'
-  ctx.fillRect(0, 0, W, H)
-
-  const plankRows = 8
-  const plankH = H / plankRows
-
-  for (let row = 0; row < plankRows; row++) {
-    const y0 = row * plankH
-    const offset = ((row * 347) % W)
-    const joints = [offset, (offset + 512) % W]
-
-    // Airy Niannian honey-blonde oak plank tonal variation
-    const toneShift = ((row * 53) % 15) - 7
-    const r = 224 + toneShift
-    const g = 188 + Math.round(toneShift * 0.82)
-    const b = 142 + Math.round(toneShift * 0.65)
-    ctx.fillStyle = `rgb(${r},${g},${b})`
-    ctx.fillRect(0, y0, W, plankH)
-
-    // Delicate soft oak wood grain fibers
-    for (let s = 0; s < 50; s++) {
-      const sy = y0 + (s / 50) * plankH
-      const alpha = 0.025 + ((s * 29 + row * 17) % 9) * 0.007
-      ctx.strokeStyle = s % 3 === 0 ? `rgba(148,108,68,${alpha})` : `rgba(255,240,214,${alpha * 0.75})`
-      ctx.lineWidth = 1.2 + (s % 3) * 0.6
-      ctx.beginPath()
-      ctx.moveTo(0, sy)
-      for (let x = 0; x <= W; x += 64) {
-        const wave = Math.sin(x * 0.012 + row * 2.1 + s * 0.4) * 2.4
-        ctx.lineTo(x, sy + wave)
+  const img = ctx.createImageData(w, h)
+  const noise = Float32Array.from({ length: 65536 }, () => rand() - 0.5)
+  function grain(x: number, y: number, period: number) {
+    const ix = Math.floor(x), iy = Math.floor(y)
+    const u = x - ix, v = y - iy
+    const a = ix & (period - 1), b = (ix + 1) & (period - 1)
+    const c = (iy & 255) << 8, d = ((iy + 1) & 255) << 8
+    return (noise[a+c] * (1-u) + noise[b+c] * u) * (1-v) +
+      (noise[a+d] * (1-u) + noise[b+d] * u) * v
+  }
+  for (let row = 0; row < 8; row++) {
+    const tone = (rand() - 0.5) * 21
+    const joint = Math.floor((0.12 + row * 0.396) % 1 * w)
+    const knotX = 240 + rand() * (w - 480), knotY = 32 + rand() * 64
+    const bend = rand() * 7 + 3
+    for (let y = 0; y < 128; y++) {
+      const line = row * 128 + y
+      for (let x = 0; x < w; x++) {
+        const u = x / w
+        const dx = (x - knotX) / 92, dy = (y - knotY) / 18
+        const r2 = dx * dx + dy * dy
+        const ring = r2 < 16 ? Math.exp(-r2) : 0
+        const flow = line + bend * grain(u * 4, line * 0.012, 4) +
+          1.9 * grain(u * 8, line * 0.064, 8) - 16 * dy * ring
+        const wood = 20 * grain(u * 8, flow * 0.07, 8) + 21 * grain(u * 32, flow * 0.5, 32) +
+          17 * grain(u * 128, flow * 1.7, 128) + (rand() - 0.5) * 12 - ring * 21
+        const edge = Math.abs(x - joint)
+        const seam = (y < 2 ? -33 : y === 2 ? -13 : y < 5 ? 12 : 0) +
+          (edge === 0 ? -32 : edge === 1 ? -17 : edge === 2 ? -5 : 0)
+        const value = tone + wood + seam
+        const i = (line * w + x) * 4
+        img.data[i] = 213 + value
+        img.data[i + 1] = 165 + value * 0.96
+        img.data[i + 2] = 119 + value * 0.8
+        img.data[i + 3] = 255
       }
-      ctx.stroke()
-    }
-
-    // Subtle soft wood knot
-    if (row % 2 === 0) {
-      const kx = (offset + 240 + row * 71) % W
-      const ky = y0 + plankH * (0.35 + (row % 3) * 0.16)
-      const grad = ctx.createRadialGradient(kx, ky, 1, kx, ky, 16)
-      grad.addColorStop(0, 'rgba(155,112,72,0.22)')
-      grad.addColorStop(0.5, 'rgba(176,134,90,0.10)')
-      grad.addColorStop(1, 'rgba(176,134,90,0)')
-      ctx.fillStyle = grad
-      ctx.beginPath()
-      ctx.ellipse(kx, ky, 22, 8, 0.05, 0, Math.PI * 2)
-      ctx.fill()
-    }
-
-    // Soft muted honey-oak plank seams (NO harsh black lines!)
-    ctx.fillStyle = 'rgba(142,102,64,0.20)'
-    ctx.fillRect(0, y0, W, 1.8)
-    ctx.fillStyle = 'rgba(255,244,224,0.26)'
-    ctx.fillRect(0, y0 + 1.8, W, 1.2)
-
-    for (const jx of joints) {
-      ctx.fillStyle = 'rgba(142,102,64,0.16)'
-      ctx.fillRect(jx, y0, 1.8, plankH)
     }
   }
-
-  const tex = new THREE.CanvasTexture(canvas)
+  ctx.putImageData(img, 0, 0)
+  const tex = tile(canvas)
   tex.colorSpace = THREE.SRGBColorSpace
-  tex.wrapS = THREE.RepeatWrapping
-  tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(3.2, 3.2)
-  tex.anisotropy = 8
+  tex.anisotropy = 4
   return tex
 }
 
-function createWovenRugTexture(): THREE.CanvasTexture {
-  const S = 512
+// One soft, seamless shadow mask for both receivers. Twigs have alternating
+// pairs of tapered leaves and a shared breeze, so patches move as a canopy.
+function createCanopy() {
+  const rand = seeded(6519)
   const canvas = document.createElement('canvas')
-  canvas.width = S
-  canvas.height = S
+  const size = canvas.width = canvas.height = 1024
   const ctx = canvas.getContext('2d')!
-  const cx = S / 2, cy = S / 2
-
-  ctx.clearRect(0, 0, S, S)
-  const rings = [
-    { r: 244, c: '#e8d7be' },
-    { r: 224, c: '#d89b6e' },
-    { r: 205, c: '#f4ead8' },
-    { r: 175, c: '#efe1cb' },
-    { r: 145, c: '#e2b992' },
-    { r: 128, c: '#f5ecdd' },
-    { r: 78, c: '#ead9c0' }
-  ]
-  for (const ring of rings) {
-    ctx.fillStyle = ring.c
-    ctx.beginPath()
-    ctx.arc(cx, cy, ring.r, 0, Math.PI * 2)
-    ctx.fill()
-  }
-  // Woven braided concentric texture
-  for (let r = 14; r < 244; r += 8) {
-    ctx.strokeStyle = r % 16 === 0 ? 'rgba(130,90,56,0.16)' : 'rgba(255,250,240,0.28)'
-    ctx.lineWidth = 2.2
-    ctx.setLineDash([7, 5])
-    ctx.beginPath()
-    ctx.arc(cx, cy, r, 0, Math.PI * 2)
-    ctx.stroke()
-  }
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.colorSpace = THREE.SRGBColorSpace
-  return tex
-}
-
-// Custom shader for the warm sunlit oak floor with live animated dappled leaf shadows & soft pet shadow!
-const FLOOR_VS = `
-varying vec3 vWorldPos;
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  vWorldPos = wp.xyz;
-  gl_Position = projectionMatrix * viewMatrix * wp;
-}
-`
-
-const FLOOR_FS = `
-uniform sampler2D uOakTex;
-uniform float uTime;
-uniform vec3 uPetPos;
-uniform float uPetYaw;
-uniform float uPetSit;
-uniform vec4 uPawShadow[4]; // xz = world paw position, y = unused, w = contact strength (0..1)
-uniform vec3 uSunColor;
-uniform vec3 uFogColor;
-uniform float uDappleStrength;
-uniform vec3 uRipplePos;
-uniform float uRippleAge;
-uniform float uDanceGlow;
-uniform vec3 uDanceColor;
-uniform float uRetro;
-
-varying vec3 vWorldPos;
-varying vec2 vUv;
-
-float leafPattern(vec2 p, float t) {
-  vec2 q = p * 1.45 + vec2(sin(t * 0.45) * 0.08, cos(t * 0.35) * 0.06);
-  float a = sin(q.x * 3.1 + sin(q.y * 2.4 + t * 0.3)) * cos(q.y * 2.8 - sin(q.x * 2.2));
-  float b = sin((q.x + q.y) * 4.5 - t * 0.25) * cos((q.x - q.y) * 3.7);
-  return smoothstep(-0.18, 0.55, a * 0.65 + b * 0.35);
-}
-
-void main() {
-  vec3 oak = texture2D(uOakTex, vWorldPos.xz * 0.42).rgb;
-
-  // Warm sunlit window patches + gentle swaying garden leaf shadows (true linear space!)
-  float dapple = leafPattern(vWorldPos.xz + vec2(0.4, -0.3), uTime);
-  float sunPool = smoothstep(2.8, 0.35, length(vWorldPos.xz - vec2(0.15, 0.1)));
-  vec3 lightCol = mix(vec3(0.52, 0.44, 0.38), uSunColor * 1.15, mix(0.45, dapple, uDappleStrength) * (0.48 + 0.52 * sunPool));
-  vec3 col = oak * lightCol;
-
-  // Subtle dance spotlight warm glow on floor beneath pet
-  if (uDanceGlow > 0.01) {
-    float rDist = length(vWorldPos.xz - uPetPos.xz);
-    float spot = exp(-rDist * rDist * 3.4) * uDanceGlow;
-    col += uDanceColor * spot * 0.28;
-  }
-
-  // Soft realistic contact + directional pet shadow right under the moving/walking pet!
-  vec2 rel = vWorldPos.xz - uPetPos.xz;
-  float c = cos(uPetYaw), s = sin(uPetYaw);
-  vec2 local = vec2(rel.x * c - rel.y * s, rel.x * s + rel.y * c);
-  vec2 contactRadii = mix(vec2(0.18, 0.11), vec2(0.15, 0.12), uPetSit);
-  float dContact = length((local - vec2(-0.02 * uPetSit, 0.0)) / contactRadii);
-  float contactShadow = exp(-dContact * dContact * 2.1) * mix(0.26, 0.46, uPetSit);
-
-  // Crisp grounded 4-paw contact shadows directly beneath each paw touching the wooden floor!
-  float pawShadow = 0.0;
-  for (int i = 0; i < 4; i++) {
-    float pw = uPawShadow[i].w;
-    if (pw > 0.01) {
-      vec2 pd = vWorldPos.xz - uPawShadow[i].xz;
-      float ps = exp(-dot(pd, pd) / (0.044 * 0.044)) * 0.48 * pw;
-      pawShadow = max(pawShadow, ps);
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, size, size)
+  ctx.fillStyle = '#fff'
+  ctx.strokeStyle = '#fff'
+  ctx.lineCap = 'round'
+  for (let i = 0; i < 95; i++) {
+    const twig = new Path2D()
+    const leaves = new Path2D()
+    const length = 90 + rand() * 114
+    const curve = rand() * 64 - 32
+    twig.moveTo(0, 0)
+    twig.quadraticCurveTo(length * 0.55, curve, length, 0)
+    for (let j = 0; j < 9; j++) {
+      const t = (j + 0.6) / 10
+      const angle = (j % 2 ? 1 : -1) * (0.29 + rand() * 0.58)
+      const leaf = new Path2D()
+      const l = 30 + rand() * 45, r = l * (0.17 + rand() * 0.16)
+      leaf.moveTo(0, 0)
+      leaf.bezierCurveTo(l * 0.2, -r, l * 0.64, -r, l, 0)
+      leaf.bezierCurveTo(l * 0.52, r, l * 0.28, r, 0, 0)
+      leaves.addPath(leaf, new DOMMatrix().translate(length * t, 2 * t * (1 - t) * curve)
+        .rotate(angle * 180 / Math.PI))
+    }
+    const x = rand() * size, y = rand() * size, a = -0.8 + (rand() - 0.5) * 2.8
+    ctx.lineWidth = 2 + rand() * 6
+    ctx.globalAlpha = 0.62 + 0.38 * rand()
+    for (let dx = -size; dx <= size; dx += size) {
+      for (let dy = -size; dy <= size; dy += size) {
+        if (x+dx < -300 || x+dx > size+300 || y+dy < -300 || y+dy > size+300) continue
+        ctx.setTransform(1, 0, 0, 1, x + dx, y + dy)
+        ctx.rotate(a)
+        ctx.stroke(twig)
+        ctx.fill(leaves)
+      }
     }
   }
-
-  // Longer softer sunlight cast shadow offset away from window
-  vec2 castRel = vWorldPos.xz - (uPetPos.xz + vec2(-0.15, -0.10));
-  vec2 castLocal = vec2(castRel.x * c - castRel.y * s, castRel.x * s + castRel.y * c);
-  float dCast = length(castLocal / vec2(0.30, 0.19));
-  float castShadow = exp(-dCast * dCast * 1.65) * 0.20;
-
-  col *= (1.0 - contactShadow) * (1.0 - pawShadow) * (1.0 - castShadow);
-
-  // Cute golden pawprint target ripple when user clicks floor in Walk mode!
-  if (uRippleAge >= 0.0 && uRippleAge < 1.6) {
-    float rd = length(vWorldPos.xz - uRipplePos.xz);
-    float ringR = 0.03 + uRippleAge * 0.22;
-    float ring = exp(-pow((rd - ringR) * 28.0, 2.0)) * (1.0 - uRippleAge / 1.6);
-    float dotC = exp(-rd * rd * 420.0) * (1.0 - uRippleAge / 1.6);
-    col = mix(col, vec3(1.0, 0.78, 0.36), clamp((ring + dotC) * 0.85, 0.0, 0.9));
-  }
-
-  // Soft distance vignette into warm room horizon
-  float dist = length(vWorldPos.xz);
-  float fog = smoothstep(2.4, 5.2, dist);
-  col = mix(col, uFogColor, fog);
-
-  if (uRetro > 0.5) {
-    col = floor(col * 22.0 + 0.5) / 22.0;
-  }
-  gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  return tile(canvas)
 }
-`
 
-// Sunlit back plaster wall with moving dappled garden shadows (Niannian signature look!)
-const WALL_VS = `
+const ROOM_VS = `
 varying vec3 vWorldPos;
-varying vec3 vNorm;
+varying vec2 vPlank;
+varying vec2 vWall;
+varying float vRear;
 void main() {
-  vNorm = normalize(mat3(modelMatrix) * normal);
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  vWorldPos = wp.xyz;
-  gl_Position = projectionMatrix * viewMatrix * wp;
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vWorldPos = world.xyz;
+  vPlank = position.xz;
+  vWall = vec2(dot(position.xz, vec2(-normal.z, normal.x)), world.y);
+  vRear = max(0.0, -normal.z);
+  gl_Position = projectionMatrix * viewMatrix * world;
 }
 `
 
-const WALL_FS = `
+const LIGHTING = `
+uniform sampler2D uCanopy;
 uniform float uTime;
 uniform vec3 uWallColor;
 uniform vec3 uSunColor;
 uniform float uDappleStrength;
-uniform vec3 uFogColor;
 uniform float uRetro;
 
+vec3 baseboard() { return uWallColor * vec3(0.415, 0.286, 0.183); }
+float sunlight(vec2 uv, float blur) {
+  uv.x += 0.007 * sin(uTime * 0.82 + uv.y * 4.0);
+  uv.y += 0.004 * sin(uTime * 0.71 + uv.x * 8.0);
+  vec2 d = vec2(0.00057, 0.00028) * exp2(blur);
+  float leaves = 0.25 * (
+    textureLod(uCanopy, uv + d, blur).r +
+    textureLod(uCanopy, uv - d, blur).r +
+    textureLod(uCanopy, uv + vec2(-d.y, d.x), blur).r +
+    textureLod(uCanopy, uv - vec2(-d.y, d.x), blur).r);
+  float soft = textureLod(uCanopy, uv * 1.23 + 0.37, blur + 1.1).r;
+  return (1.0 - smoothstep(0.03, 0.95, leaves)) * (1.0 - 0.68 * soft);
+}
+vec3 finishColor(vec3 col) {
+  return uRetro > 0.5 ? floor(col * 26.0 + 0.5) / 26.0 : col;
+}
+`
+
+const FLOOR_FS = `
+${LIGHTING}
+uniform sampler2D uOakTex;
+uniform vec3 uPetPos;
+uniform float uPetYaw;
+uniform float uPetSit;
+uniform vec4 uBodyShadow[11];
+uniform vec4 uPawShadow[4];
+uniform vec2 uShadowSlope;
+uniform vec3 uRipplePos;
+uniform float uRippleAge;
+uniform float uDanceGlow;
+uniform vec3 uDanceColor;
 varying vec3 vWorldPos;
-varying vec3 vNorm;
+varying vec2 vPlank;
 
 void main() {
-  // Dreamy Niannian soft-focus botanical garden foliage shadows cast diagonally across the sunlit cream wall!
-  float theta = atan(vWorldPos.z, vWorldPos.x);
-  vec2 wp = vec2(theta * 3.1, vWorldPos.y * 1.45);
-  // Diagonal sunlit branch & leaf bokeh clusters swaying gently in afternoon breeze
-  float sway = sin(uTime * 0.55 + wp.y * 1.4) * 0.06;
-  vec2 d1 = vec2((wp.x + sway) * 0.85 + wp.y * 0.55, wp.y * 0.85 - (wp.x + sway) * 0.55);
-  float leavesA = sin(d1.x * 2.8 + cos(d1.y * 2.4)) * cos(d1.y * 3.1 + sin(d1.x * 2.2));
-  float leavesB = sin((d1.x - d1.y) * 4.6 + uTime * 0.18) * cos((d1.x + d1.y * 1.3) * 3.8);
-  float branch = smoothstep(0.55, 0.92, sin(d1.y * 2.2 + sin(d1.x * 1.3) * 0.6));
-  float dapple = smoothstep(-0.35, 0.35, leavesA * 0.58 + leavesB * 0.32 - branch * 0.25);
+  vec2 p = vWorldPos.xz;
+  vec2 plank = vPlank;
+  // Keep the wood grain sharp at the subject and soften it near the wall.
+  float focus = distance(cameraPosition, vWorldPos) - distance(cameraPosition, uPetPos);
+  float blur = smoothstep(0.045, 0.43, abs(focus) * (focus < 0.0 ? 1.58 : 0.69));
+  vec2 uv = plank * vec2(0.81, 0.87) + vec2(0.52, 0.443);
+  vec3 oak = texture2D(uOakTex, uv, blur * 3.3).rgb;
+  vec2 lightUV = plank * vec2(0.81, 0.52) + vec2(0.4, 0.65);
+  float sun = sunlight(lightUV, 3.35 + 0.92 * blur);
+  // Light streams from the left, broken by the canopy and a window rail.
+  float x = plank.x + 0.045 * plank.y;
+  float pool = 1.0 - smoothstep(-0.36, 0.05, x);
+  float rail = smoothstep(0.015, 0.074, abs(plank.y + 0.15 * plank.x + 0.62));
+  float lit = pool * (0.17 + 0.83 * sun) * (0.32 + 0.68 * rail);
+  vec3 col = oak * (uWallColor * vec3(1.24, 1.63, 2.03) + 0.06);
+  col += (oak + 0.25) * uSunColor * lit * uDappleStrength * 0.62;
+  // A satin finish catches more of the window at grazing angles.
+  col += uSunColor * vec3(0.14, 0.10, 0.055) * pool * uDappleStrength *
+    (0.45 + 0.55 * smoothstep(-0.2, 0.48, focus));
 
-  float heightGrad = smoothstep(0.0, 2.2, vWorldPos.y);
-  vec3 base = uWallColor * mix(0.68, 0.88, heightGrad);
-  vec3 sunlit = base * mix(vec3(0.66, 0.56, 0.48), uSunColor * 1.06, mix(0.45, dapple, uDappleStrength));
+  // Match the skirting at the perimeter, including a soft shadow along the joint.
+  float edge = max(abs(plank.x), abs(plank.y));
+  float joint = smoothstep(${WALL_DISTANCE - 0.36}, ${WALL_DISTANCE} + 0.03, edge);
+  col = mix(col, baseboard() * 0.82, joint * joint);
+  vec2 rel = p - uPetPos.xz;
+  if (uDanceGlow > 0.01) col += uDanceColor * exp(-dot(rel, rel) * 3.4) * uDanceGlow * 0.28;
 
-  float baseAO = mix(0.80, 1.0, smoothstep(0.0, 0.32, vWorldPos.y));
-  vec3 col = sunlit * baseAO;
-
-  float dist = length(vWorldPos.xz);
-  col = mix(col, uFogColor * 0.82, smoothstep(3.8, 6.4, dist) * 0.30);
-
-  if (uRetro > 0.5) {
-    col = floor(col * 20.0 + 0.5) / 20.0;
+  // A narrow pad print sits inside a much softer penumbra. The print vanishes
+  // during toe-off while the wider shadow follows the raised paw.
+  float c = cos(uPetYaw), s = sin(uPetYaw);
+  mat2 toPet = mat2(c, s, -s, c);
+  float paws = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec4 paw = uPawShadow[i];
+    vec2 q = toPet * (p - paw.xz);
+    float h = max(paw.y - 0.016, 0.0);
+    vec2 pad = q / vec2(0.031, 0.024);
+    float contact = 0.68 * exp(-dot(pad,pad) - 112.0 * h);
+    float penumbra = 0.32 * exp(-dot(q,q) / 0.0024);
+    paws = max(paws, (contact + penumbra) * paw.w);
   }
-  gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
+
+  float closeShadow = 0.0, castShadow = 0.0;
+  for (int i = 0; i < 10; i++) {
+    vec4 part = uBodyShadow[i];
+    if(i>=4){
+      vec4 next=uBodyShadow[i+1];
+      vec2 axis=next.xz-part.xz;
+      float t=clamp(dot(p-part.xz,axis)/max(dot(axis,axis),1.e-8),0.,1.);
+      part=mix(part,next,t);
+    }
+    vec2 q = p - part.xz;
+    float h = max(0.0, part.y - part.w);
+    vec2 nearPart = q / (part.w * 1.08);
+    closeShadow = max(closeShadow, exp(-dot(nearPart,nearPart) - 29.0 * h));
+    vec2 projected = (q + part.y * uShadowSlope) / (part.w + 0.47 * part.y);
+    castShadow = max(castShadow, exp(-dot(projected,projected)) * (1.0 - 0.92 * h));
+  }
+  vec2 under = toPet * rel / vec2(0.19, 0.13);
+  float ambient = exp(-dot(under, under)) * mix(0.29, 0.55, uPetSit);
+  float shade = (1.0 - ambient) * (1.0 - 0.74 * closeShadow) *
+    (1.0 - 0.94 * paws) * (1.0 - 0.61 * castShadow);
+  col *= mix(vec3(0.033, 0.025, 0.022), vec3(1.0), shade);
+
+  if (uRippleAge >= 0.0 && uRippleAge < 1.6) {
+    float rd = length(p - uRipplePos.xz);
+    float ring = (rd - 0.03 - uRippleAge * 0.22) * 28.0;
+    float fade = 1.0 - uRippleAge / 1.6;
+    float stamp = (exp(-ring * ring) + exp(-rd * rd * 420.0)) * fade;
+    col = mix(col, vec3(1.0, 0.78, 0.36), clamp(stamp * 0.85, 0.0, 0.9));
+  }
+  gl_FragColor = vec4(finishColor(col), 1.0);
+  #include <colorspace_fragment>
+}
+`
+
+const WALL_FS = `
+${LIGHTING}
+varying vec2 vWall;
+varying float vRear;
+void main() {
+  float x = vWall.x, y = vWall.y;
+  float pool = 1.0 - smoothstep(0.14, 0.93, abs(x - 0.54 * y + 0.47));
+  vec2 leafUV = vec2(0.51 * (x - 0.68 * y), y * 0.67) + vec2(0.73, 0.065);
+  float sun = sunlight(leafUV, 3.57);
+  float height = smoothstep(0.025, 0.49, y);
+  vec3 col = uWallColor * mix(0.64, 1.015, height);
+  col += uSunColor * uDappleStrength * (0.10 + 0.9 * pool) * (0.3 + height * 0.7) *
+    (sun * 0.37 + 0.015);
+  vec3 trim = baseboard() * mix(0.74, 1.1, smoothstep(0.0, 0.105, y));
+  trim += uSunColor * uDappleStrength * (0.14 + 0.4 * sun) * pool * vec3(0.12, 0.088, 0.041);
+  col = mix(trim, col, smoothstep(0.077, 0.121, y));
+
+  // Soft return on the wooden window surround, behind the linen.
+  if (vRear > 0.5) {
+    float inset = min(x - (${WINDOW_LEFT}), ${WINDOW_RIGHT} - x);
+    float frame = smoothstep(-0.041, -0.009, inset);
+    col = mix(col, baseboard() * 1.22, frame);
+    vec3 glass = uWallColor * 1.1 + uSunColor * uDappleStrength * 0.47;
+    col = mix(col, glass, smoothstep(0.004, 0.047, inset) * smoothstep(0.0, 0.06, y));
+  }
+  gl_FragColor = vec4(finishColor(col), 1.0);
+  #include <colorspace_fragment>
+}
+`
+
+const CURTAIN_VS = `
+uniform float uTime;
+varying vec2 vUv;
+varying float vFold;
+void main() {
+  vec3 p = position;
+  float hem = 1.0 - uv.y;
+  float wave = sin(uTime * 0.68 + position.x * 3.4 + position.y * 1.3) * hem * hem;
+  float phase = 62.0 * p.x + 0.94 * sin(p.x * 13.4 + p.y) + wave * 0.39;
+  p.x += 0.007 * wave;
+  p.z += 0.026 * sin(phase) + 0.017 * wave;
+  p.y += hem * hem * (0.007 * cos(phase) + 0.010 * sin(21.0 * p.x));
+  vUv = uv;
+  vFold = phase;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}
+`
+
+const CURTAIN_FS = `
+${LIGHTING}
+varying vec2 vUv;
+varying float vFold;
+void main() {
+  float soft = sin(vFold) * 0.16 - cos(2.0 * vFold - 0.58) * 0.032;
+  float glow = sunlight(vUv * vec2(0.46, 1.08), 4.0);
+  float edge = smoothstep(0.0, 0.024, min(vUv.x, 1.0 - vUv.x));
+  float hem = smoothstep(0.0, 0.014, vUv.y);
+  float light = (0.69 + soft + glow * 0.27 + sin(vUv.y * 16.0) * 0.086);
+  light *= mix(0.5, 1.0, smoothstep(0.0, 0.068, vUv.y));
+  vec3 linen = uWallColor * vec3(1.04, 1.28, 1.42) + uSunColor * 0.22 * uDappleStrength;
+  gl_FragColor = vec4(finishColor(linen * light), edge * hem);
   #include <colorspace_fragment>
 }
 `
@@ -355,9 +401,6 @@ export class CozySunRoom {
   floorMat!: THREE.ShaderMaterial
   wallMat!: THREE.ShaderMaterial
 
-  private curtainMesh!: THREE.Mesh
-  private curtainGeoBase!: Float32Array
-  private toyBall!: THREE.Mesh
   private sparkles!: THREE.Points
   private sparkleVel: Float32Array
   private ripplePos = new THREE.Vector3()
@@ -368,7 +411,6 @@ export class CozySunRoom {
     this.sparkleVel = new Float32Array(60 * 3)
     this.buildLights(scene)
     this.buildRoom()
-    this.buildProps()
     this.buildDanceSparkles()
     scene.add(this.group)
     this.applyTheme('sunroom', scene)
@@ -384,194 +426,71 @@ export class CozySunRoom {
   }
 
   private buildRoom() {
-    const oakTex = createOakFloorTexture()
     const theme = ROOM_THEMES.sunroom
+    const lighting = {
+      uTime: { value: 0 },
+      uCanopy: { value: createCanopy() },
+      uWallColor: { value: new THREE.Color(theme.wallColor) },
+      uSunColor: { value: new THREE.Color(theme.sunColor) },
+      uDappleStrength: { value: theme.dappleStrength },
+      uRetro: { value: 0 }
+    }
 
-    // 1. Wide walkable Oak Floor (click raycast target too!)
     this.floorMat = new THREE.ShaderMaterial({
-      vertexShader: FLOOR_VS,
+      vertexShader: ROOM_VS,
       fragmentShader: FLOOR_FS,
       uniforms: {
-        uOakTex: { value: oakTex },
-        uTime: { value: 0 },
+        ...lighting,
+        uOakTex: { value: createOakFloorTexture() },
         uPetPos: { value: new THREE.Vector3() },
         uPetYaw: { value: 0 },
         uPetSit: { value: 1 },
-        uPawShadow: {
-          value: [
-            new THREE.Vector4(0.09, 0, 0.035, 1),
-            new THREE.Vector4(0.09, 0, -0.035, 1),
-            new THREE.Vector4(-0.09, 0, 0.035, 1),
-            new THREE.Vector4(-0.09, 0, -0.035, 1)
-          ]
-        },
-        uSunColor: { value: new THREE.Color(theme.sunColor) },
-        uFogColor: { value: new THREE.Color(theme.fogColor) },
-        uDappleStrength: { value: 1.0 },
+        uShadowSlope: { value: new THREE.Vector2() },
+        uBodyShadow: { value: Array.from({ length: 11 }, () => new THREE.Vector4(0, 1, 0, 0.05)) },
+        uPawShadow: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) },
         uRipplePos: { value: this.ripplePos },
         uRippleAge: { value: 99 },
         uDanceGlow: { value: 0 },
-        uDanceColor: { value: new THREE.Color('#ffaa66') },
-        uRetro: { value: 0 }
+        uDanceColor: { value: new THREE.Color('#ffaa66') }
       }
     })
-    const floorGeo = new THREE.CircleGeometry(6.5, 64)
-    floorGeo.rotateX(-Math.PI * 0.5)
-    this.floorMesh = new THREE.Mesh(floorGeo, this.floorMat)
-    this.floorMesh.receiveShadow = true
+    const floor = new THREE.PlaneGeometry(6.5, 6.5).rotateX(-Math.PI * 0.5)
+    this.floorMesh = new THREE.Mesh(floor, this.floorMat)
+    this.floorMesh.rotation.y = ROOM_YAW
     this.group.add(this.floorMesh)
 
-    // 2. Curved Sunlit Cream Plaster Room Enclosure (wraps seamlessly 360° with dappled leaf shadows!)
+    // Single-sided walls let an orbit camera pass outside without occluding
+    // the pet. Nothing protrudes onto the floor inside the walking area.
+    const room = new THREE.Group()
+    room.rotation.y = ROOM_YAW
+    this.group.add(room)
     this.wallMat = new THREE.ShaderMaterial({
-      vertexShader: WALL_VS,
+      vertexShader: ROOM_VS,
       fragmentShader: WALL_FS,
       side: THREE.BackSide,
-      uniforms: {
-        uTime: { value: 0 },
-        uWallColor: { value: new THREE.Color(theme.wallColor) },
-        uSunColor: { value: new THREE.Color(theme.sunColor) },
-        uDappleStrength: { value: 1.0 },
-        uFogColor: { value: new THREE.Color(theme.fogColor) },
-        uRetro: { value: 0 }
-      }
+      uniforms: lighting
     })
-    const wallCylinder = new THREE.Mesh(new THREE.CylinderGeometry(3.55, 3.55, 3.4, 48, 1, true), this.wallMat)
-    wallCylinder.position.y = 1.65
-    this.group.add(wallCylinder)
+    const span = WALL_DISTANCE * 2
+    const walls = new THREE.Mesh(new THREE.BoxGeometry(span, 4, span), this.wallMat)
+    walls.position.y = 1.95
+    room.add(walls)
 
-    // Soft cream baseboard molding blending seamlessly with warm sunlit plaster
-    const baseboard = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.50, 3.50, 0.11, 48, 1, true),
-      new THREE.MeshStandardMaterial({ color: '#e5d4be', roughness: 0.78, side: THREE.BackSide })
+    const linen = new THREE.Mesh(
+      new THREE.PlaneGeometry(WINDOW_RIGHT - WINDOW_LEFT, 2.36, 168, 24),
+      new THREE.ShaderMaterial({
+        vertexShader: CURTAIN_VS,
+        fragmentShader: CURTAIN_FS,
+        transparent: true,
+        depthWrite: false,
+        uniforms: lighting
+      })
     )
-    baseboard.position.y = 0.055
-    this.group.add(baseboard)
-
-    // 3. Soft Airy Sunlit Sheer Curtain & Window Glow tucked on the far-left edge (Niannian signature framing!)
-    const windowGroup = new THREE.Group()
-    windowGroup.position.set(-3.32, 1.22, 0.35)
-    windowGroup.rotation.y = Math.PI * 0.44
-
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#e5d4be', roughness: 0.78 })
-    const frameL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.45, 0.05), woodMat)
-    frameL.position.x = -0.92
-    const frameR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.45, 0.05), woodMat)
-    frameR.position.x = 0.92
-    const frameTop = new THREE.Mesh(new THREE.BoxGeometry(1.90, 0.06, 0.06), woodMat)
-    frameTop.position.y = 1.20
-    const brightGlass = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.80, 2.38),
-      new THREE.MeshBasicMaterial({ color: '#fffbf0' })
-    )
-    brightGlass.position.z = -0.04
-    windowGroup.add(brightGlass, frameL, frameR, frameTop)
-
-    // Soft sheer pleated white linen curtain that sways gently in warm afternoon breeze
-    const curtainGeo = new THREE.PlaneGeometry(1.88, 2.42, 26, 16)
-    const posAttr = curtainGeo.attributes.position as THREE.BufferAttribute
-    for (let i = 0; i < posAttr.count; i++) {
-      const x = posAttr.getX(i)
-      posAttr.setZ(i, Math.sin(x * 15.0) * 0.055 + 0.06)
-    }
-    curtainGeo.computeVertexNormals()
-    this.curtainGeoBase = new Float32Array(posAttr.array)
-    const curtainMat = new THREE.MeshStandardMaterial({
-      color: '#fffdf7',
-      emissive: '#fff4dd',
-      emissiveIntensity: 0.35,
-      roughness: 0.92,
-      transparent: true,
-      opacity: 0.88,
-      side: THREE.DoubleSide
-    })
-    this.curtainMesh = new THREE.Mesh(curtainGeo, curtainMat)
-    windowGroup.add(this.curtainMesh)
-    this.group.add(windowGroup)
-  }
-
-  private buildProps() {
-    // 1. Cozy braided round rug tucked gently off to the back-left (adds visual ground reference when cat walks!)
-    const rugGeo = new THREE.CircleGeometry(0.68, 48)
-    rugGeo.rotateX(-Math.PI * 0.5)
-    const rugMat = new THREE.MeshStandardMaterial({
-      map: createWovenRugTexture(),
-      transparent: true,
-      roughness: 0.95
-    })
-    const rug = new THREE.Mesh(rugGeo, rugMat)
-    rug.position.set(-1.32, 0.0025, 0.95)
-    this.group.add(rug)
-
-    // 2. Plush cozy cat bed cushion in back-right corner
-    const bedGroup = new THREE.Group()
-    bedGroup.position.set(1.38, 0, -1.25)
-    const bedRim = new THREE.Mesh(
-      new THREE.TorusGeometry(0.28, 0.085, 16, 36),
-      new THREE.MeshStandardMaterial({ color: '#e6c5a3', roughness: 0.92 })
-    )
-    bedRim.rotation.x = Math.PI * 0.5
-    bedRim.position.y = 0.08
-    const bedPad = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.26, 0.27, 0.07, 32),
-      new THREE.MeshStandardMaterial({ color: '#fbf3e6', roughness: 0.95 })
-    )
-    bedPad.position.y = 0.04
-    bedGroup.add(bedRim, bedPad)
-    this.group.add(bedGroup)
-
-    // 3. Cute wooden cat scratching post / mini perch tucked cleanly to the side of the room
-    const perchGroup = new THREE.Group()
-    perchGroup.position.set(1.85, 0, -1.65)
-    const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.24, 0.25, 0.045, 28),
-      new THREE.MeshStandardMaterial({ color: '#c89b6e', roughness: 0.78 })
-    )
-    base.position.y = 0.022
-    const post = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.055, 0.055, 0.58, 20),
-      new THREE.MeshStandardMaterial({ color: '#dfd0b4', roughness: 0.98 })
-    )
-    post.position.y = 0.31
-    const topPad = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.22, 0.06, 28),
-      new THREE.MeshStandardMaterial({ color: '#f7eee0', roughness: 0.92 })
-    )
-    topPad.position.y = 0.61
-    perchGroup.add(base, post, topPad)
-    this.group.add(perchGroup)
-
-    // 4. Potted warm houseplant near the sunlit window
-    const potGroup = new THREE.Group()
-    potGroup.position.set(-1.65, 0, 1.15)
-    const pot = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.16, 0.12, 0.28, 24),
-      new THREE.MeshStandardMaterial({ color: '#d08561', roughness: 0.75 })
-    )
-    pot.position.y = 0.14
-    potGroup.add(pot)
-    const leafMat = new THREE.MeshStandardMaterial({ color: '#6b9464', roughness: 0.62, side: THREE.DoubleSide })
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2
-      const stemH = 0.28 + (i % 3) * 0.12
-      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), leafMat)
-      leaf.scale.set(1.35, 0.16, 0.85)
-      leaf.position.set(Math.cos(a) * 0.18, 0.26 + stemH * 0.55, Math.sin(a) * 0.18)
-      leaf.rotation.set(0.35 * Math.sin(a), -a, -0.45 * Math.cos(a))
-      potGroup.add(leaf)
-    }
-    this.group.add(potGroup)
-
-    // 5. Little colorful yarn toy ball resting on the oak floor!
-    this.toyBall = new THREE.Mesh(
-      new THREE.SphereGeometry(0.048, 20, 16),
-      new THREE.MeshStandardMaterial({ color: '#e68369', roughness: 0.88 })
-    )
-    this.toyBall.position.set(1.05, 0.048, 0.85)
-    this.group.add(this.toyBall)
+    linen.position.set((WINDOW_LEFT + WINDOW_RIGHT) / 2, 1.177, -WALL_DISTANCE + 0.078)
+    room.add(linen)
   }
 
   private buildDanceSparkles() {
-    const count = 60
+    const count = 26
     const pos = new Float32Array(count * 3)
     for (let i = 0; i < count; i++) {
       pos[i * 3] = 0
@@ -628,14 +547,12 @@ export class CozySunRoom {
     this.hemiLight.groundColor.set(cfg.groundColor)
     this.hemiLight.intensity = cfg.ambientIntensity
 
-    this.floorMat.uniforms.uSunColor.value.set(cfg.sunColor)
-    this.floorMat.uniforms.uFogColor.value.set(cfg.fogColor)
-    this.floorMat.uniforms.uDappleStrength.value = cfg.dappleStrength
-
-    this.wallMat.uniforms.uWallColor.value.set(cfg.wallColor)
-    this.wallMat.uniforms.uSunColor.value.set(cfg.sunColor)
-    this.wallMat.uniforms.uFogColor.value.set(cfg.fogColor)
-    this.wallMat.uniforms.uDappleStrength.value = cfg.dappleStrength
+    // The walls, linen and floor share the same light and time uniforms.
+    const u = this.floorMat.uniforms
+    u.uWallColor.value.set(cfg.wallColor)
+    u.uSunColor.value.set(cfg.sunColor)
+    u.uDappleStrength.value = cfg.dappleStrength
+    u.uShadowSlope.value.set(cfg.sunDir[0] / cfg.sunDir[1], cfg.sunDir[2] / cfg.sunDir[1])
 
     return cfg
   }
@@ -646,7 +563,10 @@ export class CozySunRoom {
 
   setRetro(retro: boolean) {
     this.floorMat.uniforms.uRetro.value = retro ? 1 : 0
-    this.wallMat.uniforms.uRetro.value = retro ? 1 : 0
+  }
+
+  setBodyShadow(index: number, position: THREE.Vector3, radius: number) {
+    this.floorMat.uniforms.uBodyShadow.value[index].set(position.x, position.y, position.z, radius)
   }
 
   update(
@@ -676,33 +596,14 @@ export class CozySunRoom {
       this.floorMat.uniforms.uRippleAge.value = this.rippleAge
     }
 
-    this.wallMat.uniforms.uTime.value = time
-
-    // Gentle breeze swaying sheer curtain
-    const cAttr = this.curtainMesh.geometry.attributes.position as THREE.BufferAttribute
-    for (let i = 0; i < cAttr.count; i++) {
-      const bx = this.curtainGeoBase[i * 3]
-      const by = this.curtainGeoBase[i * 3 + 1]
-      const bz = this.curtainGeoBase[i * 3 + 2]
-      const heightFactor = Math.max(0, (1.12 - by) / 2.25)
-      const breeze = Math.sin(time * 1.15 + bx * 2.5 + by * 1.4) * 0.045 * heightFactor
-      cAttr.setZ(i, bz + breeze)
-    }
-    cAttr.needsUpdate = true
-
-    // Subtle playful spin if cat walks near toy ball!
-    const dBall = Math.hypot(petPos.x - this.toyBall.position.x, petPos.z - this.toyBall.position.z)
-    if (dBall < 0.25) {
-      this.toyBall.rotation.z += dt * 4.5
-    }
-
     // Beat-synced glowing star sparkles rising around the dancing pet!
     this.sparkles.visible = danceGlow > 0.05
     if (this.sparkles.visible) {
       const sAttr = this.sparkles.geometry.attributes.position as THREE.BufferAttribute
       const mat = this.sparkles.material as THREE.PointsMaterial
       mat.color.set(danceColor).lerp(new THREE.Color('#fff6d6'), 0.45)
-      mat.size = 0.075 + beatPulse * 0.048
+      mat.size = 0.033 + beatPulse * 0.014
+      mat.opacity = 0.66 * danceGlow
       for (let i = 0; i < sAttr.count; i++) {
         let x = sAttr.getX(i)
         let y = sAttr.getY(i)

@@ -5,6 +5,7 @@ import type { BindRig, Vec3 } from './skeleton'
 import { BONE_COUNT } from './skeleton'
 
 export type GlbModelKey =
+  | 'dango'
   | 'calico-cat'
   | 'realistic-kitten'
   | 'ragdoll-cat'
@@ -16,7 +17,12 @@ export interface FaceLandmarks {
   nose: Vec3
   eyeL: Vec3
   eyeR: Vec3
+  pinna?: [number,number,number,number]
+  corneaDepth?: number
+  orbitAngle?: number
   eyeRadius: number
+  eyeShapeL: Vec3
+  eyeShapeR: Vec3
   whiskerL: Vec3
   whiskerR: Vec3
   lidColor: [number, number, number]
@@ -30,7 +36,7 @@ export interface GlbPetSurfaceData {
   anatUvs: Float32Array
   skinIndices: Float32Array
   skinWeights: Float32Array
-  furParams: Float32Array // x=furLenScale, y=noseMask, z=skinCompressMask, w=eyeMask
+  furParams: Float32Array // x=furLenScale, y=noseMask, z=skinCompressMask, w=sole, lid or negative ear mask
   furFlows: Float32Array
   indices: Uint32Array
   rig: BindRig
@@ -42,6 +48,7 @@ export interface GlbPetSurfaceData {
 }
 
 interface CachedRawGlb {
+  sculpt?: THREE.BufferGeometry
   positions: Float32Array
   normals: Float32Array
   uvs: Float32Array
@@ -49,9 +56,6 @@ interface CachedRawGlb {
   baseColorTex: THREE.Texture
   normalTex: THREE.Texture | null
   roughnessTex: THREE.Texture | null
-  basePixels: Uint8ClampedArray | null
-  roughPixels: Uint8ClampedArray | null
-  texSampleSize: number
 }
 
 const loader = new GLTFLoader()
@@ -65,31 +69,6 @@ function smoothstep(a: number, b: number, x: number): number {
   if (Math.abs(b - a) < 1e-6) return x >= b ? 1 : 0
   const t = clamp((x - a) / (b - a), 0, 1)
   return t * t * (3 - 2 * t)
-}
-
-function sampleTextureToPixels(tex: THREE.Texture | null, size = 256): Uint8ClampedArray | null {
-  if (!tex || !tex.image) return null
-  try {
-    const c = document.createElement('canvas')
-    c.width = size
-    c.height = size
-    const ctx = c.getContext('2d', { willReadFrequently: true })
-    if (!ctx) return null
-    ctx.drawImage(tex.image as CanvasImageSource, 0, 0, size, size)
-    return ctx.getImageData(0, 0, size, size).data
-  } catch {
-    return null
-  }
-}
-
-function samplePixelRGB(pixels: Uint8ClampedArray | null, size: number, u: number, v: number): [number, number, number] {
-  if (!pixels) return [0.75, 0.72, 0.68]
-  const uu = ((u % 1) + 1) % 1
-  const vv = ((v % 1) + 1) % 1
-  const px = Math.min(size - 1, Math.floor(uu * size))
-  const py = Math.min(size - 1, Math.floor(vv * size))
-  const idx = (py * size + px) * 4
-  return [pixels[idx] / 255, pixels[idx + 1] / 255, pixels[idx + 2] / 255]
 }
 
 function fetchRawGlb(modelKey: GlbModelKey): Promise<CachedRawGlb> {
@@ -153,7 +132,7 @@ function fetchRawGlb(modelKey: GlbModelKey): Promise<CachedRawGlb> {
           indices = new Uint32Array(vCount)
           for (let i = 0; i < vCount; i++) indices[i] = i
         }
-        geo.dispose()
+        if (modelKey !== 'dango') geo.dispose()
 
         const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial
         const baseColorTex = mat?.map ?? new THREE.Texture()
@@ -165,21 +144,15 @@ function fetchRawGlb(modelKey: GlbModelKey): Promise<CachedRawGlb> {
         if (normalTex) normalTex.anisotropy = 4
         const roughnessTex = mat?.roughnessMap ?? null
 
-        const texSampleSize = 256
-        const basePixels = sampleTextureToPixels(baseColorTex, texSampleSize)
-        const roughPixels = sampleTextureToPixels(roughnessTex, texSampleSize)
-
         resolve({
+          sculpt: modelKey === 'dango' ? geo : undefined,
           positions,
           normals,
           uvs,
           indices,
           baseColorTex,
           normalTex,
-          roughnessTex,
-          basePixels,
-          roughPixels,
-          texSampleSize
+          roughnessTex
         })
       },
       undefined,
@@ -196,8 +169,11 @@ function fetchRawGlb(modelKey: GlbModelKey): Promise<CachedRawGlb> {
 
 export function getModelKeyForPreset(pattern?: string, earStyle?: string): GlbModelKey {
   switch (pattern) {
+    case 'dango':
+      return 'dango'
     case 'calico':
       return 'calico-cat'
+    case 'chestnut':
     case 'kitten':
     case 'tabby':
       return 'realistic-kitten'
@@ -216,19 +192,23 @@ export function getModelKeyForPreset(pattern?: string, earStyle?: string): GlbMo
   }
 }
 
-/**
- * Loads one of the 6 CC0 19.5k-triangle PBR realistic pet GLBs and performs:
- * 1. Exact orientation & scale normalization (+X forward, +Y up, +Z left, all 4 paws planted at y=0)
- * 2. Direct mesh-measured anatomical landmark extraction (BindRig + sculpted eyes/nose/whiskers)
- * 3. UV-seam-welded geodesic mesh graph segmentation + strictly isolated limb/tail/head skin weights
- *    with 3-pass Laplacian smoothing so joints bend organically with ZERO detached paws or seam cracks!
- * 4. Precision eye & nose fur-exclusion masks + face-safe skin compression masks (ZERO exposed eyeballs!)
- */
 export async function loadGlbPetSurface(
   modelKey: GlbModelKey,
   morph: PetMorphology
 ): Promise<GlbPetSurfaceData> {
-  const raw = await fetchRawGlb(modelKey)
+  return bindGlbPetSurface(modelKey, morph, await fetchRawGlb(modelKey))
+}
+
+/** Bind the original mesh in metres, with +X pointing toward the nose. */
+export function bindGlbPetSurface(
+  modelKey: GlbModelKey,
+  morph: PetMorphology,
+  raw: CachedRawGlb
+): GlbPetSurfaceData {
+  if (modelKey === 'dango') {
+    if (!raw.sculpt) throw new Error('Missing authored cat surface')
+    return bindDango(raw.sculpt, morph)
+  }
   const vCount = raw.positions.length / 3
   const positions = new Float32Array(vCount * 3)
   const normals = new Float32Array(vCount * 3)
@@ -397,14 +377,14 @@ export async function loadGlbPetSurface(
   let backY = -Infinity
   for (let i = 0; i < vCount; i++) {
     const x = positions[i * 3], y = positions[i * 3 + 1]
-    if (x > hindLegX + 0.032 && x < frontLegX - 0.032) {
+    if (Math.abs(x) < 0.012) {
       if (y < bellyY) bellyY = y
       if (y > backY) backY = y
     }
   }
   if (!isFinite(bellyY)) bellyY = 0.09
   if (!isFinite(backY)) backY = 0.252
-  const torsoMidY = bellyY * 0.40 + backY * 0.60
+  const torsoMidY = bellyY * 0.46 + backY * 0.54
 
   // Trace each leg column cleanly from paw -> wrist/hock -> elbow/knee -> shoulder/hip
   const wristY = clamp(bellyY * 0.36, 0.030, 0.044)
@@ -461,10 +441,75 @@ export async function loadGlbPetSurface(
   const spine: Vec3 = [(pelvis[0] + chest[0]) * 0.5, torsoMidY + 0.005, 0]
 
   // Nose, Head, Ears & Eyes
-  const nose = avgCluster((x, y, z) => x > maxX - 0.012 && y > 0.16 && Math.abs(z) < 0.025, [maxX - 0.005, 0.255, 0])
-  let headTopY = 0.34
+  // Measured on the front projection of each original textured mesh.
+  // Units are millimetres. Each socket has its own centre, radii and lid slope.
+  type Eye = [number, number, number, number, number, number]
+  const faces: Record<Exclude<GlbModelKey, 'dango'>, [Eye, Eye, Vec3, Vec3]> = {
+    'calico-cat': [[121.4,294.2,19,9,6.6,0.43],[118.1,294.8,-24.8,11.3,6.5,0.3],[139.6,275.4,-0.2],[0.57,0.30,0.13]],
+    'realistic-kitten': [[189.1,297.4,25.8,12.4,12.2,0.44],[188,297.4,-28,12.6,12.2,0.40],[221.7,272.8,-0.8],[0.49,0.39,0.31]],
+    'ragdoll-cat': [[182.5,266.8,20,8.3,8.1,0.45],[182,266.8,-19.4,9.5,8.1,0.37],[205.7,246,-0.4],[0.029,0.022,0.016]],
+    'british-shorthair-cat': [[184.9,257,19.6,9,6.6,0.42],[185.2,257,-19,9.2,6.6,0.41],[203,239.6,0.4],[0.34,0.41,0.54]],
+    'tuxedo-cat': [[181.5,282,20.8,7.6,5.2,0.22],[181.1,282,-21.6,9.1,5.4,0.18],[199.6,263,0.2],[0.004,0.005,0.005]],
+    'shiba-inu-dog': [[178.4,280.2,22.8,7.4,5.2,0.23],[178.3,279.4,-19,6.3,5,0.21],[219,258,1.2],[0.62,0.35,0.17]]
+  }
+  const [left, right, tip, lidColor] = faces[modelKey]
+  const faceUnit = targetBackHeight / 252
+  const faceWidth = faceUnit * (Math.abs(chonkScaleZ - 1) > 0.015 ? chonkScaleZ : 1)
+  const landmark = (p: Eye | Vec3): Vec3 => [p[0] * faceUnit, p[1] * faceUnit, p[2] * faceWidth]
+  const socket = (p: Eye): Vec3 => [p[3] * faceWidth, p[4] * faceUnit, p[5]]
+  const nose = landmark(tip)
+  const eyeL = landmark(left), eyeR = landmark(right)
+  // Keep the original socket centres but make the two apertures equal.
+  const a = socket(left), b = socket(right)
+  const eyeShapeL: Vec3 = [(a[0]+b[0])*0.5, (a[1]+b[1])*0.5, (a[2]+b[2])*0.22]
+  if (modelKey === 'realistic-kitten') {
+    eyeShapeL[0] *= 0.97
+    eyeShapeL[1] *= 0.86
+  }
+  const eyeShapeR: Vec3 = [...eyeShapeL]
+  // The unrigged kitten was sculpted with deep, outward facing sockets.
+  // Reprofile the two patches of the continuous facial mesh around a
+  // shared corneal arc, fading into the bridge and outer brow.
+  if (modelKey === 'realistic-kitten') {
+    eyeL[0] = eyeR[0] = 198 * faceUnit
+    eyeL[2] = 25.8 * faceWidth
+    eyeR[2] = -27.4 * faceWidth
+    for (let i = 0; i < vCount; i++) {
+      const j = i * 3
+      if (positions[j] < 0.161) continue
+      const sign = Math.sign(positions[j + 2])
+      const eye = sign > 0 ? eyeL : eyeR
+      const dy = positions[j + 1] - eye[1], dz = (positions[j + 2] - eye[2]) * sign
+      const r2 = (dy / eyeShapeL[1]) ** 2 + (dz / eyeShapeL[0]) ** 2
+      const blend = 1 - smoothstep(0.96, 2.12, Math.sqrt(r2))
+      if (!blend) continue
+      const arc = eye[0] - 0.19 * dz - 0.09 * dy + 0.0036 * (1 - Math.min(1.18, r2))
+      positions[j] += (arc - positions[j]) * blend
+      const ny = 0.09 + 0.0072 * dy / (eyeShapeL[1] ** 2)
+      const nz = sign * (0.19 + 0.0072 * dz / (eyeShapeL[0] ** 2))
+      const norm = Math.hypot(1,ny,nz)
+      normals[j] += (1 / norm - normals[j]) * blend
+      normals[j+1] += (ny / norm - normals[j+1]) * blend
+      normals[j+2] += (nz / norm - normals[j+2]) * blend
+    }
+  }
+  if (morph.frame === 'adult') {
+    // Gently lengthen the bridge and muzzle below the eyes.
+    for (let j = 0; j < positions.length; j += 3) {
+      const central = 1 - smoothstep(0.009, 0.037, Math.abs(positions[j+2]))
+      const muzzle = 1 - smoothstep(0.273,0.302,positions[j+1])
+      const length = 0.009 * smoothstep(0.18,0.216,positions[j]) * central * muzzle
+      positions[j] += length
+      positions[j+1] -= 0.32 * length
+    }
+    nose[0] += 0.009
+    nose[1] -= 0.0028
+  }
+  const eyeRadius = eyeShapeL[0]
+  const isShiba = modelKey === 'shiba-inu-dog'
+  let headTopY = 0.24
   for (let i = 0; i < vCount; i++) {
-    if (positions[i * 3] > frontLegX && positions[i * 3 + 1] > headTopY) {
+    if (positions[i * 3] > frontLegX - 0.035 && positions[i * 3 + 1] > headTopY) {
       headTopY = positions[i * 3 + 1]
     }
   }
@@ -477,219 +522,101 @@ export async function loadGlbPetSurface(
     [nose[0] - 0.05, headTopY - 0.01, -0.045]
   )
 
-  const head: Vec3 = [nose[0] - 0.052, nose[1] + 0.015, 0]
+  const head: Vec3 = [nose[0] - (morph.frame === 'adult' ? 0.061 : 0.052), nose[1] + 0.015, 0]
   const neck: Vec3 = [chest[0] * 0.45 + head[0] * 0.55, chest[1] * 0.48 + head[1] * 0.52, 0]
   const jaw: Vec3 = [nose[0] - 0.020, nose[1] - 0.020, 0]
   const earBaseY = Math.max(nose[1] + 0.042, headTopY - 0.050)
   const earL: Vec3 = [earLTip[0] * 0.65 + head[0] * 0.35, earBaseY, earLTip[2] * 0.72]
   const earR: Vec3 = [earRTip[0] * 0.65 + head[0] * 0.35, earBaseY, earRTip[2] * 0.72]
 
-  // --- STEP 3b: Detect sculpted eyes & forehead fur lid color ---
-  // Search front-facing eye band for glossy (low-roughness) or dark-pupil pixels!
-  let eyeLXSum = 0, eyeLYSum = 0, eyeLZSum = 0, eyeLW = 0
-  let eyeRXSum = 0, eyeRYSum = 0, eyeRZSum = 0, eyeRW = 0
-  const eyeBandYLo = nose[1] + 0.004
-  const eyeBandYHi = nose[1] + 0.044
-  const isShiba = modelKey === 'shiba-inu-dog'
-
-  for (let i = 0; i < vCount; i++) {
-    const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2]
-    const nx = normals[i * 3]
-    if (x < nose[0] - (isShiba ? 0.068 : 0.042) || x > nose[0] - 0.005) continue
-    if (y < eyeBandYLo || y > eyeBandYHi) continue
-    if (Math.abs(z) < 0.011 || Math.abs(z) > 0.042) continue
-    if (nx < 0.35) continue
-
-    const u = uvs[i * 2], v = uvs[i * 2 + 1]
-    const [r, g, b] = samplePixelRGB(raw.basePixels, raw.texSampleSize, u, v)
-    const rough = raw.roughPixels ? samplePixelRGB(raw.roughPixels, raw.texSampleSize, u, v)[1] : 0.85
-    const lum = r * 0.299 + g * 0.587 + b * 0.114
-    const sat = Math.max(r, g, b) - Math.min(r, g, b)
-
-    // Sculpted eyes have noticeably lower roughness (glossy cornea!) OR dark pupil / vivid iris contrast
-    let score = 0
-    if (rough < 0.52) score += (0.52 - rough) * 4.0
-    if (lum < 0.22) score += (0.22 - lum) * 1.8
-    if (sat > 0.24 && lum < 0.65) score += 0.35
-    if (score > 0.18) {
-      if (z > 0) {
-        eyeLXSum += x * score; eyeLYSum += y * score; eyeLZSum += z * score; eyeLW += score
-      } else {
-        eyeRXSum += x * score; eyeRYSum += y * score; eyeRZSum += z * score; eyeRW += score
-      }
-    }
-  }
-
-  // Fallback geometric eye centers if roughness map was uniform
-  const geoEyeX = nose[0] - (isShiba ? 0.042 : 0.020)
-  const geoEyeY = nose[1] + (isShiba ? 0.024 : 0.020)
-  const geoEyeZ = isShiba ? 0.021 : 0.023
-  const rawEyeL: Vec3 = eyeLW > 1.5
-    ? [eyeLXSum / eyeLW, eyeLYSum / eyeLW, eyeLZSum / eyeLW]
-    : [geoEyeX, geoEyeY, geoEyeZ]
-  const rawEyeR: Vec3 = eyeRW > 1.5
-    ? [eyeRXSum / eyeRW, eyeRYSum / eyeRW, eyeRZSum / eyeRW]
-    : [geoEyeX, geoEyeY, -geoEyeZ]
-
-  // Symmetrize slightly so both eyes match naturally
-  const eyeX = (rawEyeL[0] + rawEyeR[0]) * 0.5
-  const eyeY = (rawEyeL[1] + rawEyeR[1]) * 0.5
-  const eyeZ = (Math.abs(rawEyeL[2]) + Math.abs(rawEyeR[2])) * 0.5
-  const eyeL: Vec3 = [eyeX, eyeY, eyeZ]
-  const eyeR: Vec3 = [eyeX, eyeY, -eyeZ]
-  const eyeRadiusMap: Record<GlbModelKey, number> = {
-    'calico-cat': 0.0086,
-    'realistic-kitten': 0.0112,
-    'ragdoll-cat': 0.0085,
-    'british-shorthair-cat': 0.0094,
-    'tuxedo-cat': 0.0094,
-    'shiba-inu-dog': 0.0082
-  }
-  const eyeRadius = eyeRadiusMap[modelKey] ?? 0.0092
-
-  // Sample forehead fur color directly above the eyes for invisible seamless blink eyelids!
-  let lidR = 0, lidG = 0, lidB = 0, lidCnt = 0
-  for (let i = 0; i < vCount; i++) {
-    const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2]
-    if (Math.abs(x - eyeX) < 0.018 && y > eyeY + eyeRadius * 1.15 && y < eyeY + eyeRadius * 2.1 && Math.abs(z) < eyeZ + 0.012) {
-      const [r, g, b] = samplePixelRGB(raw.basePixels, raw.texSampleSize, uvs[i * 2], uvs[i * 2 + 1])
-      lidR += r; lidG += g; lidB += b; lidCnt++
-    }
-  }
-  const lidColor: [number, number, number] = lidCnt > 0
-    ? [lidR / lidCnt, lidG / lidCnt, lidB / lidCnt]
-    : [0.68, 0.58, 0.50]
-
   // Whisker pad anchors cleanly on the muzzle cheeks
-  const whiskerL: Vec3 = [nose[0] - 0.011, nose[1] - 0.006, 0.018]
-  const whiskerR: Vec3 = [nose[0] - 0.011, nose[1] - 0.006, -0.018]
+  const whiskerL: Vec3 = [nose[0] - 0.016, nose[1] - 0.008, 0.016]
+  const whiskerR: Vec3 = [nose[0] - 0.016, nose[1] - 0.008, -0.016]
 
-  // --- STEP 4: Geodesic Tail Segmentation & Exact 6-Segment Tail Polyline ---
+  // --- STEP 4: Tail centre lines measured on each standing mesh ---
+  // Millimetres in the normalised bind pose, before photo-specific scaling.
+  // The calico's tail curves down and across the right flank. A height cutoff
+  // loses the underside of its hook, and a side cutoff picks up the thigh.
+  const tailGuides: Record<Exclude<GlbModelKey, 'dango'>, { radius: number; joints: Vec3[] }> = {
+    'calico-cat': {
+      radius: 21,
+      joints: [[-153,164,-3], [-165,137,-13], [-176,107,-30], [-188,86,-57],
+        [-198,84,-89], [-206,106,-115], [-210,121,-128]]
+    },
+    'tuxedo-cat': {
+      radius: 15,
+      joints: [[-128,207,0], [-141,185,0], [-152,160,0], [-163,138,0],
+        [-179,123,0], [-199,118,0], [-220,119,0]]
+    },
+    'british-shorthair-cat': {
+      radius: 17,
+      joints: [[-120,165,0], [-135,148,0], [-150,138,0], [-167,133,0],
+        [-184,134,0], [-202,140,0], [-217,145,0]]
+    },
+    'ragdoll-cat': {
+      radius: 54,
+      joints: [[-118,259,0], [-137,276,0], [-157,287,0], [-178,292,0],
+        [-199,286,0], [-221,275,0], [-242,272,0]]
+    },
+    'realistic-kitten': {
+      radius: 22,
+      joints: [[-127,215,-1], [-151,219,-1], [-173,232,-1], [-192,252,-1],
+        [-204,276,-1], [-209,299,-1], [-210,321,-1]]
+    },
+    'shiba-inu-dog': {
+      radius: 44,
+      joints: [[-121,219,0], [-126,238,0], [-118,254,0], [-103,264,0],
+        [-86,264,0], [-72,259,0], [-67,249,0]]
+    }
+  }
+  const guide = tailGuides[modelKey]
+  const mm = targetBackHeight / 252
+  const width = Math.abs(chonkScaleZ - 1) > 0.015 ? chonkScaleZ : 1
+  const tail = guide.joints.map<Vec3>(([x, y, z]) => [x * mm, y * mm, z * mm * width])
   const isCurledBackTail = modelKey === 'shiba-inu-dog'
-  const tailBase: Vec3 = [hindLegX - 0.032, backY - 0.028, 0]
-
-  // Identify tail nodes cleanly via connected-component flood from tail tips stopped at rump boundary!
-  const tailBoundaryX = isCurledBackTail ? hindLegX - 0.015 : hindLegX - 0.038
   const isTailNode = new Uint8Array(nodeCount)
-  const tailDist = new Float32Array(nodeCount).fill(-1)
+  const tailCoord = new Float32Array(nodeCount)
+  const tailBlend = new Float32Array(nodeCount)
+  const radius = guide.radius * mm
 
-  if (!isCurledBackTail) {
-    // Find furthest back node (tail tip seed)
-    let seedNode = -1
-    let minNx = Infinity
-    for (let n = 0; n < nodeCount; n++) {
-      const x = nodePos[n * 3]
-      const y = nodePos[n * 3 + 1]
-      if (x < minNx && y > 0.05) {
-        minNx = x
-        seedNode = n
-      }
-    }
-    if (seedNode >= 0 && minNx < tailBoundaryX - 0.02) {
-      // Flood fill backward/inward from tail tip, stopping at rump wall (x > tailBoundaryX) or hind leg floor
-      const q: number[] = [seedNode]
-      isTailNode[seedNode] = 1
-      let headIdx = 0
-      while (headIdx < q.length) {
-        const cur = q[headIdx++]
-        const neighbors = adj[cur]
-        for (let k = 0; k < neighbors.length; k++) {
-          const nb = neighbors[k]
-          if (isTailNode[nb]) continue
-          const nx = nodePos[nb * 3]
-          const ny = nodePos[nb * 3 + 1]
-          const nz = nodePos[nb * 3 + 2]
-          // Stay on tail: behind rump boundary (or curved tail curving outward to side like calico-cat!)
-          const isCalicoSideCurve = modelKey === 'calico-cat' && nx < hindLegX + 0.015 && nz < -0.052 && ny > 0.075
-          if ((nx < tailBoundaryX && ny > 0.075) || isCalicoSideCurve) {
-            isTailNode[nb] = 1
-            q.push(nb)
-          }
-        }
-      }
-    }
-  } else {
-    // Shiba curled cinnamon-roll tail perched on top of the rump (y > backY - 0.014, x < hindLegX + 0.03)
-    for (let n = 0; n < nodeCount; n++) {
-      const x = nodePos[n * 3], y = nodePos[n * 3 + 1]
-      if (x < hindLegX + 0.028 && y > backY - 0.014) {
-        isTailNode[n] = 1
-      }
-    }
-  }
-
-  // Compute geodesic distance along the tail starting from the tail root (tail nodes touching non-tail rump!)
-  const rootQueue: number[] = []
+  // Project each welded vertex into the tail's tube. Use a soft boundary
+  // around the dock where the tail and rump share the same surface.
   for (let n = 0; n < nodeCount; n++) {
-    if (!isTailNode[n]) continue
-    const neighbors = adj[n]
-    let touchesBody = false
-    for (let k = 0; k < neighbors.length; k++) {
-      if (!isTailNode[neighbors[k]]) {
-        touchesBody = true
-        break
+    const x = nodePos[3 * n], y = nodePos[3 * n + 1], z = nodePos[3 * n + 2]
+    if (x > -40 * mm) continue
+    let distanceSq = Infinity
+    let coord = 0
+    for (let i = 0; i < 6; i++) {
+      const a = tail[i], b = tail[i + 1]
+      const dx = b[0] - a[0], dy = b[1] - a[1], dz = (b[2] - a[2]) / width
+      const px = x - a[0], py = y - a[1], pz = (z - a[2]) / width
+      const u = clamp((px * dx + py * dy + pz * dz) / (dx * dx + dy * dy + dz * dz), 0, 1)
+      const d2 = (px - dx * u) ** 2 + (py - dy * u) ** 2 + (pz - dz * u) ** 2
+      if (d2 < distanceSq) {
+        distanceSq = d2
+        coord = i + u
       }
     }
-    if (touchesBody) {
-      tailDist[n] = 0
-      rootQueue.push(n)
+    const radial = 1 - smoothstep(radius, radius * 1.25, Math.sqrt(distanceSq))
+    if (!radial) continue
+    let dock = smoothstep(0, 1, coord)
+    if (modelKey === 'calico-cat') {
+      // Feather the inner edge of the hook where it meets the right haunch.
+      dock *= smoothstep(-136, -167, x / mm)
+    } else if (modelKey === 'ragdoll-cat') {
+      // The plume is wider than two bones. Parallel cross sections keep
+      // its inner curve from jumping between non-adjacent segments.
+      const along = tail[0][0] - x + 0.25 * (y - tail[0][1])
+      coord = 6 * along / (tail[0][0] - tail[6][0])
+      dock = smoothstep(0, 2, coord)
+    } else if (isCurledBackTail) {
+      // The Shiba's curl rests on its back and moves as one piece.
+      dock = smoothstep(221, 269, y / mm) * smoothstep(-40, -81, x / mm)
     }
-  }
-  // BFS geodesic distance from tail root to tip
-  let maxTailDist = 0.001
-  if (rootQueue.length > 0) {
-    let qi = 0
-    while (qi < rootQueue.length) {
-      const cur = rootQueue[qi++]
-      const cd = tailDist[cur]
-      const cx = nodePos[cur * 3], cy = nodePos[cur * 3 + 1], cz = nodePos[cur * 3 + 2]
-      const neighbors = adj[cur]
-      for (let k = 0; k < neighbors.length; k++) {
-        const nb = neighbors[k]
-        if (!isTailNode[nb]) continue
-        const stepLen = Math.hypot(
-          nodePos[nb * 3] - cx,
-          nodePos[nb * 3 + 1] - cy,
-          nodePos[nb * 3 + 2] - cz
-        )
-        const nd = cd + stepLen
-        if (tailDist[nb] < 0 || nd < tailDist[nb]) {
-          tailDist[nb] = nd
-          if (nd > maxTailDist) maxTailDist = nd
-          rootQueue.push(nb)
-        }
-      }
-    }
-  }
-
-  // Build 7 tail skeleton points (6 tail bones: 8..13) cleanly tracing the actual sculpted tail!
-  const tail: Vec3[] = []
-  if (rootQueue.length > 15 && maxTailDist > 0.04) {
-    for (let seg = 0; seg <= 6; seg++) {
-      const targetD = (seg / 6) * maxTailDist
-      const win = maxTailDist * 0.12
-      let sx = 0, sy = 0, sz = 0, cnt = 0
-      for (let n = 0; n < nodeCount; n++) {
-        if (!isTailNode[n] || tailDist[n] < 0) continue
-        if (Math.abs(tailDist[n] - targetD) <= win) {
-          sx += nodePos[n * 3]
-          sy += nodePos[n * 3 + 1]
-          sz += nodePos[n * 3 + 2]
-          cnt++
-        }
-      }
-      if (cnt > 0) {
-        tail.push([sx / cnt, sy / cnt, sz / cnt])
-      } else {
-        const prev = tail.length > 0 ? tail[tail.length - 1] : tailBase
-        tail.push([prev[0] - 0.025, prev[1] + 0.01, prev[2]])
-      }
-    }
-  } else {
-    // Fallback synthetic short tail at rump dock
-    for (let seg = 0; seg <= 6; seg++) {
-      tail.push([tailBase[0] - seg * 0.016, tailBase[1] + seg * 0.012, 0])
-    }
+    if (dock <= 0) continue
+    tailCoord[n] = coord
+    tailBlend[n] = dock * radial
+    isTailNode[n] = 1
   }
 
   const rig: BindRig = {
@@ -707,14 +634,13 @@ export async function loadGlbPetSurface(
     hl,
     hr,
     legScale: clamp(torsoMidY / 0.195, 0.78, 1.2),
+    bellyY, modelKey,
     chonk: morph.chonkiness
   }
 
-  // --- STEP 5: Strictly Isolated Geodesic Skin Weights (28 bones, welded nodes!) ---
-  // Assign raw weights on welded nodes first, then apply 3-pass mesh-Laplacian smoothing!
+  // Assign weights on welded nodes before distributing them over UV seams.
   const rawW = new Float32Array(nodeCount * BONE_COUNT)
 
-  // Pre-classify leg nodes strictly via height + quadrant so legs NEVER cross-bleed!
   const legSplitX = (frontLegX + hindLegX) * 0.5
   const earSplitX = head[0] - 0.048
 
@@ -724,87 +650,39 @@ export async function loadGlbPetSurface(
     const z = nodePos[n * 3 + 2]
     const off = n * BONE_COUNT
 
-    // 1. Tail region (strictly isolated via geodesic connected component!)
-    if (isTailNode[n] && tailDist[n] >= 0) {
-      const s = clamp((tailDist[n] / maxTailDist) * 6.0, 0, 5.999)
-      if (s < 0.55) {
-        const t = smoothstep(0.0, 0.55, s)
-        rawW[off + 0] = 1 - t
-        rawW[off + 8] = t
-      } else {
-        const idx = Math.min(5, Math.floor(s))
-        const frac = s - idx
-        const bA = 8 + idx
-        const bB = Math.min(13, bA + 1)
-        rawW[off + bA] = 1 - frac
-        rawW[off + bB] = frac
-      }
+    // Centre weights on the segments. Each joint blends its two neighbours
+    // equally, and the last half-segment stays rigid through the rounded tip.
+    if (isTailNode[n]) {
+      const s = clamp(tailCoord[n] - 0.5, 0, 5)
+      const i = Math.floor(s)
+      const w = tailBlend[n]
+      rawW[off] = 1 - w
+      rawW[off + 8 + i] = w * (1 - (s - i))
+      if (i < 5) rawW[off + 9 + i] = w * (s - i)
       continue
     }
 
-    // 2. Front & Hind Legs (strictly isolated by quadrant below shoulder/hip!)
-    const isFrontSide = x > legSplitX
-    const legTopY = isFrontSide ? shoulderY + 0.018 : hipY + 0.018
-    const legMaxRadius = 0.068
-    const legCenterX = isFrontSide ? frontLegX : hindLegX
-
-    if (y < legTopY && Math.abs(x - legCenterX) < legMaxRadius && Math.abs(z) > 0.003) {
-      const isLeft = z > 0
-      // Smooth blend into torso near top of shoulder/hip
-      const torsoBlend = smoothstep(bellyY + 0.014, legTopY, y)
-
-      if (isFrontSide) {
-        // Front leg bones: 14=upper, 15=forearm, 16=paw (left) / 17, 18, 19 (right)
-        const bBase = isLeft ? 14 : 17
-        const legW = 1 - torsoBlend
-        if (torsoBlend > 0) rawW[off + 2] += torsoBlend
-
-        if (y <= wristY) {
-          const t = smoothstep(wristY - 0.012, wristY, y)
-          rawW[off + bBase + 2] += legW * (1 - t * 0.45)
-          rawW[off + bBase + 1] += legW * (t * 0.45)
-        } else if (y <= elbowY) {
-          const tLow = smoothstep(wristY, wristY + 0.018, y)
-          const tHigh = smoothstep(elbowY - 0.020, elbowY, y)
-          rawW[off + bBase + 2] += legW * (1 - tLow) * 0.55
-          rawW[off + bBase + 1] += legW * (1 - (1 - tLow) * 0.55 - tHigh * 0.5)
-          rawW[off + bBase] += legW * (tHigh * 0.5)
-        } else {
-          const t = smoothstep(elbowY, elbowY + 0.022, y)
-          rawW[off + bBase + 1] += legW * (1 - t) * 0.5
-          rawW[off + bBase] += legW * (1 - (1 - t) * 0.5)
-        }
-      } else {
-        // Hind leg bones: 20=thigh, 21=crus, 26=hock, 22=paw (left) / 23, 24, 27, 25 (right)
-        const bBase = isLeft ? 20 : 23
-        const bHock = isLeft ? 26 : 27
-        const legW = 1 - torsoBlend
-        if (torsoBlend > 0) rawW[off + 0] += torsoBlend
-
-        const pawTop = 0.028
-        if (y <= pawTop) {
-          const t = smoothstep(0.016, pawTop, y)
-          rawW[off + bBase + 2] += legW * (1 - t * 0.45)
-          rawW[off + bHock] += legW * (t * 0.45)
-        } else if (y <= hockY) {
-          const tLow = smoothstep(pawTop, pawTop + 0.014, y)
-          const tHigh = smoothstep(hockY - 0.016, hockY, y)
-          rawW[off + bBase + 2] += legW * (1 - tLow) * 0.55
-          rawW[off + bHock] += legW * (1 - (1 - tLow) * 0.55 - tHigh * 0.5)
-          rawW[off + bBase + 1] += legW * (tHigh * 0.5)
-        } else if (y <= kneeY) {
-          const tLow = smoothstep(hockY, hockY + 0.018, y)
-          const tHigh = smoothstep(kneeY - 0.020, kneeY, y)
-          rawW[off + bHock] += legW * (1 - tLow) * 0.5
-          rawW[off + bBase + 1] += legW * (1 - (1 - tLow) * 0.5 - tHigh * 0.5)
-          rawW[off + bBase] += legW * (tHigh * 0.5)
-        } else {
-          const t = smoothstep(kneeY, kneeY + 0.024, y)
-          rawW[off + bBase + 1] += legW * (1 - t) * 0.5
-          rawW[off + bBase] += legW * (1 - (1 - t) * 0.5)
-        }
-      }
-      continue
+    // Blend lateral shoulder and haunch surfaces into the trunk. A hard
+    // quadrant boundary here makes the belly stretch when the feet move.
+    const front = x > legSplitX
+    const center = front ? frontLegX : hindLegX
+    const base = (front ? 14 : 20) + (z > 0 ? 0 : 3)
+    const axial = Math.abs(x - center)
+    const low = (1 - smoothstep(bellyY - 0.03, bellyY + 0.01, y)) *
+      (1 - smoothstep(0.032, 0.071, axial) * smoothstep(0.052, bellyY, y))
+    const edge = smoothstep(0.008, 0.038, Math.abs(z))
+    const height = front ? shoulderY : hipY
+    const lateral = edge * (1 - smoothstep(0.022, 0.074, axial))
+    const leg = low + (1 - low) * lateral * (1 - smoothstep(bellyY, height + 0.01, y))
+    if (leg > 0) {
+      const upper = smoothstep(bellyY - 0.031, bellyY + 0.027, y)
+      const foot = 1 - smoothstep(0.018, front ? 0.052 : 0.038, y)
+      const heel = front ? 0 : 1 - smoothstep(0.038, hockY + 0.015, y)
+      rawW[off + base] = leg * upper
+      rawW[off + base + 1] = leg * (1 - upper) * (1 - heel) * (1 - foot)
+      rawW[off + base + 2] = leg * (1 - upper) * foot
+      if (!front) rawW[off + (z > 0 ? 26 : 27)] = leg * (1 - upper) * heel * (1 - foot)
+      if (leg >= 1) continue
     }
 
     // 3. Ears (bones 6 = left ear, 7 = right ear)
@@ -816,38 +694,28 @@ export async function loadGlbPetSurface(
       continue
     }
 
-    // 4. Head & Neck (bone 3 = neck, bone 4 = rigid sculpted head!)
-    // Use plane sloping cleanly from under-chin/throat up to back of skull so chin stays 100% rigid on head!
-    const headPlane = (x - neck[0]) * 0.78 + (y - neck[1]) * 0.62
-    if (headPlane > -0.028) {
-      const tHead = smoothstep(-0.028, 0.024, headPlane)
-      const tNeck = smoothstep(-0.055, -0.005, headPlane)
-      const wHead = tHead
-      const wNeck = Math.max(0, tNeck - tHead)
-      const wChest = Math.max(0, 1 - tNeck)
-      rawW[off + 4] = wHead
-      rawW[off + 3] = wNeck
-      rawW[off + 2] = wChest
-      continue
-    }
-
-    // 5. Torso Spine (pelvis 0 -> spine 1 -> chest 2)
-    const uSpine = clamp((x - pelvis[0]) / Math.max(0.05, chest[0] - pelvis[0]), 0, 1)
-    if (uSpine < 0.5) {
-      const t = smoothstep(0, 0.5, uSpine)
-      rawW[off + 0] = 1 - t
-      rawW[off + 1] = t
-    } else {
-      const t = smoothstep(0.5, 1.0, uSpine)
-      rawW[off + 1] = 1 - t
-      rawW[off + 2] = t
-    }
+    // Follow the neck axis of each model. The calico has a much more
+    // vertical neck than the kitten. Rigid facial weights protect the eyes.
+    const axisX = head[0] - chest[0], axisY = head[1] - chest[1]
+    const projection = ((x - neck[0]) * axisX + (y - neck[1]) * axisY) / Math.hypot(axisX, axisY)
+    const headPlane = Math.min(projection, x - head[0] + 0.061, y - head[1] + 0.059)
+    const headPart = smoothstep(-0.013, 0.022, headPlane)
+    const neckPart = smoothstep(-0.05, 0.002, headPlane)
+    const trunk = (1 - leg) * (1 - neckPart)
+    rawW[off + 4] = (1 - leg) * headPart
+    rawW[off + 3] = (1 - leg) * (neckPart - headPart)
+    const along = clamp((x - pelvis[0]) / (chest[0] - pelvis[0]), 0, 1)
+    const hipPart = 1 - smoothstep(-0.06, 0.56, along)
+    const chestPart = smoothstep(0.44, 1.06, along)
+    rawW[off] = trunk * hipPart
+    rawW[off + 1] = trunk * (1 - hipPart - chestPart)
+    rawW[off + 2] = trunk * chestPart
   }
 
-  // 3 passes of mesh-Laplacian weight diffusion (keeps head face rigid, smooths all organic joints!)
+  // Diffuse skinning weights along the surface, including across UV seams.
   let curW = rawW
   let nextW = new Float32Array(nodeCount * BONE_COUNT)
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 6; pass++) {
     for (let n = 0; n < nodeCount; n++) {
       const off = n * BONE_COUNT
       // Keep face (eyes/nose/muzzle) strictly locked to head bone 4 so facial features never warp!
@@ -941,28 +809,21 @@ export async function loadGlbPetSurface(
     const theta = Math.atan2(z, dy)
     const vAnat = ((theta / (Math.PI * 2)) + 0.5 + 1.0) % 1.0
     anatUvs[i * 2] = uAnat
-    anatUvs[i * 2 + 1] = vAnat
+    // Project a profile shot onto both flanks. Preserve the height of
+    // markings on the legs and across the belly instead of wrapping them
+    // around a cylinder. Existing saved coats still use their original UVs.
+    anatUvs[i * 2 + 1] = morph.photoProjection === 'side'
+      ? clamp(y / headTopY, 0.015, 0.985)
+      : vAnat
 
-    // Sculpted Eye Mask & Nose Mask (tightly matched to true eyeball cornea & nose leather — ZERO stray fur on eyes/nose!)
-    const dEyeL = Math.hypot((x - eyeL[0]) * 0.85, (y - eyeL[1]) * 1.08, (z - eyeL[2]) * 0.96)
-    const dEyeR = Math.hypot((x - eyeR[0]) * 0.85, (y - eyeR[1]) * 1.08, (z - eyeR[2]) * 0.96)
-    const dEye = Math.min(dEyeL, dEyeR)
-    let eyeMask = 0
-    if (nx > 0.20 && dEye < eyeRadius * 1.22) {
-      const coreMask = 1 - smoothstep(eyeRadius * 0.60, eyeRadius * 0.96, dEye)
-      let texEyeHint = 0
-      if (dEye < eyeRadius * 1.20) {
-        const [tr, tg, tb] = samplePixelRGB(raw.basePixels, raw.texSampleSize, uvs[i * 2], uvs[i * 2 + 1])
-        const tRough = raw.roughPixels ? samplePixelRGB(raw.roughPixels, raw.texSampleSize, uvs[i * 2], uvs[i * 2 + 1])[1] : 0.85
-        const tLum = tr * 0.299 + tg * 0.587 + tb * 0.114
-        const tSat = Math.max(tr, tg, tb) - Math.min(tr, tg, tb)
-        if (tRough < 0.58 || tLum < 0.19 || (tSat > 0.24 && tLum < 0.64)) {
-          texEyeHint = 1 - smoothstep(eyeRadius * 0.78, eyeRadius * 1.20, dEye)
-        }
-      }
-      eyeMask = Math.max(coreMask, texEyeHint)
-    }
-    const eyeFurClear = nx > 0.15 ? 1 - smoothstep(eyeRadius * 1.08, eyeRadius * 1.56, dEye) : 0
+    const eye = z >= 0 ? eyeL : eyeR
+    const shape = z >= 0 ? eyeShapeL : eyeShapeR
+    const dzEye = (Math.abs(z) - Math.abs(eye[2])) / shape[0]
+    const dyEye = (y - eye[1]) / shape[1] - dzEye * shape[2]
+    const dEye = Math.hypot(dzEye, dyEye)
+    const facingEye = smoothstep(-0.02, -0.012, x - eye[0])
+    const eyeMask = (1 - smoothstep(0.84, 1.18, dEye)) * facingEye
+    const eyeFurClear = (1 - smoothstep(0.99, 1.46, dEye)) * facingEye
 
     const dNose = Math.hypot((x - nose[0]) * 0.86, (y - (nose[1] - 0.002)) * 1.15, z * 1.10)
     const noseRad = isShiba ? 0.0152 : 0.0124
@@ -976,28 +837,36 @@ export async function loadGlbPetSurface(
     // Face region mask (head/muzzle/ears) -> ZERO skin excavation on head & face!
     const isHeadZone = smoothstep(neck[0] - 0.015, head[0] - 0.010, x) * smoothstep(bellyY + 0.06, head[1] - 0.03, y)
     const isPawZone = 1 - smoothstep(0.025, 0.060, y)
-    const isEarZone = smoothstep(earBaseY - 0.005, earBaseY + 0.020, y) * smoothstep(0.014, 0.028, Math.abs(z)) * isHeadZone
 
-    // Smooth plush fur length map (short velvety on face & paws, silky medium on back/belly, plush on chest ruff & tail!)
-    let lenScale = 0.92 * furScaleGlobal
-    // Shorter sleek velvet on face & muzzle
-    lenScale = lenScale * (1 - isHeadZone * 0.54)
-    // Ultra-short velvety paws
-    lenScale = lenScale * (1 - isPawZone * 0.58)
-    // Shorter ears
-    lenScale = lenScale * (1 - isEarZone * 0.45)
-    // Plush chest ruff & neck collar
-    const chestRuff = Math.exp(-(((x - (chest[0] + 0.025)) / 0.058) ** 2 + ((y - (chest[1] + 0.012)) / 0.072) ** 2)) * (nx > 0.10 ? 1 : 0.45)
-    lenScale += chestRuff * 0.36 * furScaleGlobal
-    // Plush tail boost
+    // Short pile along the bridge of the nose and legs. Leave a soft ruff
+    // under the cheeks and a longer fringe where the bib meets the shoulders.
+    const legFur = 1 - smoothstep(bellyY - 0.002, bellyY + 0.055, y)
+    const skull = Math.max(isHeadZone, smoothstep(head[0] - 0.112, head[0] - 0.046, x) *
+      smoothstep(head[1] - 0.056, head[1] + 0.014, y))
+    const earFur = smoothstep(earBaseY - 0.023, earBaseY + 0.012, y) *
+      smoothstep(0.010, 0.036, Math.abs(z)) * skull
+    const bib = Math.exp(-(((x - chest[0] - 0.028) / 0.065) ** 2 + ((y - chest[1]) / 0.068) ** 2))
+      * smoothstep(-0.45, 0.75, nx)
+    const cheek = skull * smoothstep(0.025, 0.052, Math.abs(z)) *
+      (1 - smoothstep(nose[1], nose[1] + 0.035, y))
+    let lenScale = (0.93 - 0.53 * legFur - 0.17 * isPawZone - 0.52 * skull
+      + 0.19 * bib + 0.16 * cheek) * furScaleGlobal * (1 - 0.52 * earFur)
     if (isTailNode[nid]) {
-      lenScale = (1.02 + 0.38 * clamp(morph.tailFluff - 0.8, 0, 0.9)) * furScaleGlobal
+      const tailLen = (0.98 + 0.32 * clamp(morph.tailFluff - 0.8, 0, 0.9)) * furScaleGlobal
+      lenScale += (tailLen - lenScale) * tailBlend[nid]
     }
     // Zero fur strictly over eyes, eyelid rims, wet nose, and mouth slit!
     const featureClear = Math.max(eyeMask, eyeFurClear, noseMask, noseFurClear, mouthMask * 0.85)
     lenScale *= Math.max(0, 1 - featureClear * 1.15)
     // Keep inner ear smooth too
-    if (isEarZone > 0.35 && nx > 0.35) lenScale *= 0.28
+    lenScale *= 1 - 0.48 * earFur * smoothstep(0.26, 0.82, nx)
+    lenScale *= 1 - 0.28 * facingEye * (1 - smoothstep(1.3, 1.9, dEye))
+    // The dog's narrow sockets sit close to the muzzle. Limit the longest
+    // fibres there to the available clearance even when brushed sideways.
+    if (isShiba && facingEye > 0.5) {
+      const gap = Math.max(0, dEye - 1.02) * Math.min(shape[0], shape[1])
+      lenScale = Math.min(lenScale, gap / 0.0164)
+    }
 
     // Skin compression mask: ZERO on head/face/eyes/nose/ears/paws so petting NEVER caves in skull or exposes eyeballs!
     let compressMask = 1.0
@@ -1012,25 +881,38 @@ export async function loadGlbPetSurface(
     furParams[i * 4 + 2] = clamp(compressMask, 0, 1)
     furParams[i * 4 + 3] = eyeMask
 
-    // Sleek anatomical fur flow tangent (sweeps smoothly backward along back/cheeks, downward along legs!)
-    let fx = -0.82
-    let fy = -0.32
-    let fz = z * 0.35
-    if (y < bellyY + 0.015 && !isTailNode[nid]) {
-      // Leg fur sweeps neatly downward toward paws
-      fx = -0.22
-      fy = -0.95
-      fz = z * 0.15
-    } else if (isHeadZone > 0.5) {
-      // Facial fur radiates cleanly away from nose bridge back over forehead & down cheeks
-      fx = x - nose[0] - 0.035
-      fy = (y - nose[1]) * 0.55 - 0.012
-      fz = z * 1.05
-    } else if (isTailNode[nid]) {
-      // Tail fur sweeps smoothly from tail base toward tip
-      fx = -0.78
-      fy = -0.35
-      fz = z * 0.25
+    // Blend the coat's grain across transitions instead of switching direction
+    // on a fixed plane. The chest parts under the chin, the back sweeps aft.
+    const down = Math.max(legFur, bib)
+    let fx = -0.91 + down * 0.75
+    let fy = -0.28 - down * 0.73
+    let fz = z * (1.6 + 5.0 * bib)
+    if (skull > 0) {
+      const brow = smoothstep(nose[1], nose[1] + 0.036, y)
+      fx += ((x - nose[0]) * 8 - 0.4 - fx) * skull
+      fy += (brow * 1.61 - 0.56 - fy) * skull
+      fz += (z * (17 - 9 * brow) - fz) * skull
+      // The short hair on the pinna follows its long axis. The brow and
+      // cheek sweep away from the aperture rather than crossing it.
+      fx += (-0.08 - fx) * earFur
+      fy += (1 - fy) * earFur
+      fz += (Math.sign(z) * 0.28 - fz) * earFur
+      const rim = facingEye * (1 - smoothstep(1.22, 1.90, dEye))
+      fy += (dyEye - fy) * rim
+      fz += (Math.sign(z) * dzEye - fz) * rim
+    }
+    // Follow the tail centreline all the way around its hook.
+    if (isTailNode[nid]) {
+      const along = clamp(tailCoord[nid] - 0.5, 0, 4.9999)
+      const j = Math.floor(along), u = along - j
+      const a = tail[j], b = tail[j + 1], c = tail[j + 2]
+      const tx = (b[0] - a[0]) * (1 - u) + (c[0] - b[0]) * u
+      const ty = (b[1] - a[1]) * (1 - u) + (c[1] - b[1]) * u
+      const tz = (b[2] - a[2]) * (1 - u) + (c[2] - b[2]) * u
+      const length = Math.max(1e-5, Math.hypot(tx, ty, tz))
+      fx += (tx / length - fx) * tailBlend[nid]
+      fy += (ty / length - fy) * tailBlend[nid]
+      fz += (tz / length - fz) * tailBlend[nid]
     }
     // Project flow strictly onto the surface tangent plane so strands lie sleekly along coat!
     const dotNF = fx * nx + fy * ny + fz * nz
@@ -1078,6 +960,8 @@ export async function loadGlbPetSurface(
       eyeL,
       eyeR,
       eyeRadius,
+      eyeShapeL,
+      eyeShapeR,
       whiskerL,
       whiskerR,
       lidColor
@@ -1088,3 +972,42 @@ export async function loadGlbPetSurface(
     isCurledBackTail
   }
 }
+
+// The sculpt is already in metres. Keep the original weights and landmarks,
+// bypassing the automatic rig intended for unrelated standing GLBs.
+function bindDango(source: THREE.BufferGeometry, morph: PetMorphology): GlbPetSurfaceData {
+  const { rig, face } = source.userData as {rig: BindRig; face: FaceLandmarks}
+  const read = (key: string) => new Float32Array(source.getAttribute(key).array)
+  const positions = read('position')
+  const normals = read('normal')
+  const uvs = read('uv')
+  const skinIndices = read('_bones')
+  const skinWeights = read('_weights')
+  const furFlows = read('_groom')
+  const furParams = read('_masks')
+  const indices = new Uint32Array(source.index!.array)
+  const geometry = new THREE.BufferGeometry()
+  const anatUvs = new Float32Array(uvs)
+  for (let i = 0; i < positions.length / 3; i++) {
+    furParams[4*i] *= morph.furLength
+    if (morph.photoProjection === 'front') {
+      const [x,y,z] = [positions[3*i],positions[3*i+1],positions[3*i+2]]
+      const a = Math.atan2(z,y-.18-.10*smoothstep(.095,.17,x))
+      anatUvs[i*2+1] = a / (Math.PI*2) + 0.5
+    }
+  }
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions,3))
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals,3))
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs,2))
+  geometry.setAttribute('aAnatUv', new THREE.BufferAttribute(anatUvs,2))
+  geometry.setAttribute('aSkinIndex', new THREE.BufferAttribute(skinIndices,4))
+  geometry.setAttribute('aSkinWeight', new THREE.BufferAttribute(skinWeights,4))
+  geometry.setAttribute('aFurParam', new THREE.BufferAttribute(furParams,4))
+  geometry.setIndex(new THREE.BufferAttribute(indices,1))
+  geometry.computeBoundingSphere()
+  return {geometry, positions, normals, uvs, anatUvs, skinIndices, skinWeights, furParams, furFlows,
+    indices, rig, face, baseColorTex: neutralTexture, normalTex: null, roughnessTex: null, isCurledBackTail: false}
+}
+
+const neutralTexture = new THREE.DataTexture(new Uint8Array([142,142,142,255]),1,1)
+neutralTexture.needsUpdate = true

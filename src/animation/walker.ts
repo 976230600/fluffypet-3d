@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { strideDistance } from './gait'
 
 const { sin, cos, atan2, hypot, max, min, PI } = Math
 const TAU = PI * 2
@@ -9,11 +10,7 @@ function wrapAngle(a: number): number {
   return r - PI
 }
 
-/**
- * True root-motion feline walking controller.
- * Moves the pet physically across the sunlit room floor with zero foot sliding,
- * supports autonomous curious roaming AND click-on-floor "come here" targets!
- */
+// +X is forward. The same stride length drives world displacement and paw motion.
 export class PetWalker {
   pos = new THREE.Vector3(0, 0, 0)
   heading = 0 // radians around +Y; 0 means facing +X!
@@ -24,6 +21,7 @@ export class PetWalker {
 
   private target = new THREE.Vector3(0.75, 0, 0.35)
   private pauseTimer = 0
+  private pauseDuration = 1.5
   private hasUserTarget = false
   private desiredIdleHeading: number | null = null
   private roomRadiusX = 1.28
@@ -51,6 +49,8 @@ export class PetWalker {
   }
 
   pickNextRoamTarget() {
+    this.pauseTimer = 0
+    this.pauseDuration = 1.15 + Math.random() * 0.8
     this.waypointIndex = (this.waypointIndex + 1 + Math.floor(Math.random() * 2)) % this.patrolPoints.length
     const [bx, bz] = this.patrolPoints[this.waypointIndex]
     const jx = (Math.random() - 0.5) * 0.32
@@ -79,6 +79,7 @@ export class PetWalker {
     this.pos.set(0, 0, 0)
     this.heading = 0
     this.desiredIdleHeading = null
+    this.walkPhase = 0
     this.speed = 0
     this.normalizedSpeed = 0
     this.turnRate = 0
@@ -87,77 +88,53 @@ export class PetWalker {
   }
 
   step(dt: number, walkWeight: number, legScale: number, isBeingPetted: boolean) {
-    // Slow down gently if user stops to pet the cat while it's walking!
     const active = walkWeight > 0.08 && !isBeingPetted
-
-    if (!active) {
-      this.speed *= Math.exp(-8 * dt)
-      this.normalizedSpeed = min(1, this.speed / 0.36)
-      this.turnRate *= Math.exp(-8 * dt)
-      if (this.speed > 0.005) {
-        const strideLen = 0.078 * legScale
-        this.walkPhase = (this.walkPhase + (this.speed * dt) / (strideLen * 3.333)) % 1
-      }
-      if (this.desiredIdleHeading !== null) {
-        const diff = wrapAngle(this.desiredIdleHeading - this.heading)
-        if (Math.abs(diff) < 0.01) {
-          this.heading = this.desiredIdleHeading
-          this.desiredIdleHeading = null
-        } else {
-          this.heading = wrapAngle(this.heading + diff * (1 - Math.exp(-5.5 * dt)))
+    const stride = strideDistance(legScale)
+    let targetSpeed = 0
+    let targetTurn = 0
+    const startHeading = this.heading
+    if (active) {
+      this.desiredIdleHeading = null
+      const dx = this.target.x - this.pos.x
+      const dz = this.target.z - this.pos.z
+      const dist = hypot(dx, dz)
+      if (dist < 0.036) {
+        this.pauseTimer += dt
+        if (this.pauseTimer >= (this.hasUserTarget ? 2.4 : this.pauseDuration)) {
+          this.pauseTimer = 0
+          this.pickNextRoamTarget()
         }
+      } else {
+        const diff = wrapAngle(atan2(-dz, dx) - this.heading)
+        targetTurn = max(-1, min(1, diff / 0.75))
+        // Shorter steps through a turn, full reach when heading straight.
+        const period = this.hasUserTarget ? 0.585 : 0.72
+        const align = 0.20 + 0.80 * max(0, cos(diff))
+        targetSpeed = stride / period * walkWeight * align * min(1, dist / 0.22)
       }
-      return
-    }
-    this.desiredIdleHeading = null
-
-    const dx = this.target.x - this.pos.x
-    const dz = this.target.z - this.pos.z
-    const dist = hypot(dx, dz)
-
-    if (dist < 0.14) {
-      // Arrived! Pause briefly to look around, then pick a fresh spot
-      this.speed *= Math.exp(-7 * dt)
-      this.turnRate *= Math.exp(-6 * dt)
-      this.pauseTimer += dt
-      const waitDur = this.hasUserTarget ? 2.4 : 1.15 + Math.random() * 0.8
-      if (this.pauseTimer >= waitDur) {
-        this.pauseTimer = 0
-        this.pickNextRoamTarget()
-      }
-    } else {
-      // Desired heading (+X is angle 0, Three.js rotation.y rotates +X toward -Z -> heading = atan2(-dz, dx))
-      const desiredHeading = atan2(-dz, dx)
-      const angleDiff = wrapAngle(desiredHeading - this.heading)
-      const maxTurn = 2.35 // rad/s graceful feline turn
-      const turnStep = max(-maxTurn * dt, min(maxTurn * dt, angleDiff * 3.6 * dt))
-      this.heading = wrapAngle(this.heading + turnStep)
-      const instantTurn = max(-1, min(1, angleDiff / 1.1))
-      this.turnRate += (instantTurn - this.turnRate) * (1 - Math.exp(-7 * dt))
-
-      // Eager happy trot when called by user click, relaxed stroll during autonomous roam!
-      const cruiseSpeed = (this.hasUserTarget ? 0.44 : 0.33) * walkWeight
-      // Slow gently when making sharp turns or arriving near target
-      const turnFactor = max(0.38, cos(min(PI * 0.48, Math.abs(angleDiff))))
-      const arriveFactor = min(1, dist / 0.38)
-      const targetSpeed = cruiseSpeed * turnFactor * arriveFactor
-      this.speed += (targetSpeed - this.speed) * (1 - Math.exp(-5.5 * dt))
-
-      // Advance true root world position along facing vector (+cos(h), 0, -sin(h))
-      const stepDist = this.speed * dt
-      this.pos.x += cos(this.heading) * stepDist
-      this.pos.z += -sin(this.heading) * stepDist
-
-      // Keep cleanly inside walkable oak floor bounds
-      this.pos.x = max(-this.roomRadiusX - 0.1, min(this.roomRadiusX + 0.1, this.pos.x))
-      this.pos.z = max(-this.roomRadiusZ - 0.1, min(this.roomRadiusZ + 0.1, this.pos.z))
-
-      // Lock gait stride phase mathematically to exact ground distance traveled -> ZERO foot sliding!
-      const strideLen = 0.078 * legScale
-      const cycleDistance = strideLen * 3.333 // 2 * strideLen / stance(0.60)
-      this.walkPhase = (this.walkPhase + stepDist / cycleDistance) % 1
+    } else if (this.desiredIdleHeading !== null && !isBeingPetted) {
+      const diff = wrapAngle(this.desiredIdleHeading - this.heading)
+      const step = diff * (1 - Math.exp(-4.5 * dt))
+      this.heading = wrapAngle(this.heading + max(-3.6 * dt, min(3.6 * dt, step)))
+      if (Math.abs(diff) < 0.01) this.desiredIdleHeading = null
     }
 
-    this.normalizedSpeed = min(1, this.speed / 0.34)
+    this.turnRate += (targetTurn - this.turnRate) * (1 - Math.exp(-11 * dt))
+    if (active) this.heading = wrapAngle(this.heading + 2.12 * this.turnRate * dt)
+    this.speed += (targetSpeed - this.speed) * (1 - Math.exp(-(active ? 6.5 : 12) * dt))
+    if (this.speed < 0.0005) this.speed = 0
+    // Integrate around the midpoint of a turn, even across the +/- PI seam.
+    const heading = startHeading + 0.5 * wrapAngle(this.heading - startHeading)
+    const { x, z } = this.pos
+    this.pos.x = max(-this.roomRadiusX - 0.1, min(this.roomRadiusX + 0.1, x + cos(heading) * this.speed * dt))
+    this.pos.z = max(-this.roomRadiusZ - 0.1, min(this.roomRadiusZ + 0.1, z - sin(heading) * this.speed * dt))
+
+    // Shorten the arc on approach. Advance by actual ground travel so the
+    // supporting paw cancels forward motion on a straight, level stride.
+    const fullStride = stride * (active ? walkWeight : 1)
+    this.normalizedSpeed = min(1, this.speed * .81 / (fullStride * (1 + .67 * Math.abs(this.turnRate))))
+    if (!this.normalizedSpeed) return
+    const travel = hypot(this.pos.x - x, this.pos.z - z)
+    this.walkPhase = (this.walkPhase + travel / (fullStride * this.normalizedSpeed)) % 1
   }
 }

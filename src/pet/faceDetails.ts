@@ -1,12 +1,9 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { PetMorphology } from '../types'
 import type { FaceLandmarks } from './glbCatLoader'
 
-/**
- * Delicate 3D sunlit whiskers & eyebrow vibrissae anchored precisely to the sculpted GLB muzzle & brow.
- * Sculpted eyes, eyelids (live conformal blink/happy-squint shader), wet nose, and paws belong natively
- * to the 19.5k-tri GLB mesh — ZERO protruding eyeball spheres and ZERO detached floating paw pads!
- */
+/** Tapered whiskers and brow hairs, attached to the moving skull. */
 export class PetFaceAndPaws {
   group = new THREE.Group()
   private headMount = new THREE.Group()
@@ -34,60 +31,72 @@ export class PetFaceAndPaws {
     this.headMount = new THREE.Group()
     this.headMount.matrixAutoUpdate = false
 
-    // Delicate semi-translucent sunlit whiskers catching the warm room rim light!
-    const whiskerMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(this.morph.whiskerColor || '#fff9ee'),
-      emissive: new THREE.Color('#fff5e0'),
-      emissiveIntensity: 0.14,
-      roughness: 0.35,
-      transparent: true,
-      opacity: this.isDog ? 0.55 : 0.84
-    })
-
-    const wl = this.face.whiskerL
-    const wr = this.face.whiskerR
-    const el = this.face.eyeL
-    const er = this.face.eyeR
-
-    const cheekCount = this.isDog ? 3 : 4
-    const spreadScale = this.isDog ? 0.52 : 1.0
-
-    for (const side of [1, -1]) {
-      const pad = side > 0 ? wl : wr
-      const eye = side > 0 ? el : er
-
-      // Cheek whiskers anchored right inside the sculpted muzzle whisker pad
-      for (let w = 0; w < cheekCount; w++) {
-        const yOff = 0.002 - w * 0.0032
-        const xStart = pad[0] - w * 0.002
-        const zStart = pad[2] * 0.86
-        const spread = (0.068 + (w === 1 ? 0.015 : 0) - w * 0.004) * spreadScale
-
-        const curve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(xStart, pad[1] + yOff, zStart),
-          new THREE.Vector3(xStart + 0.004 - w * 0.003, pad[1] + yOff - 0.001, zStart + side * spread * 0.50),
-          new THREE.Vector3(xStart - 0.014 - w * 0.005, pad[1] + yOff - 0.011 - w * 0.002, zStart + side * spread)
-        ])
-        const geo = new THREE.TubeGeometry(curve, 10, 0.00046, 4, false)
-        this.headMount.add(new THREE.Mesh(geo, whiskerMat))
-      }
-
-      // Cute delicate eyebrow vibrissae above sculpted feline eyes
-      if (!this.isDog) {
-        for (let b = 0; b < 2; b++) {
-          const sx = eye[0] - 0.003
-          const sy = eye[1] + this.face.eyeRadius * 1.15 + b * 0.003
-          const sz = eye[2] + side * (0.002 + b * 0.004)
-          const curve = new THREE.CatmullRomCurve3([
-            new THREE.Vector3(sx, sy, sz),
-            new THREE.Vector3(sx + 0.007, sy + 0.013 + b * 0.003, sz + side * 0.013),
-            new THREE.Vector3(sx + 0.004, sy + 0.023 + b * 0.004, sz + side * 0.025)
-          ])
-          this.headMount.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 8, 0.00038, 4, false), whiskerMat))
+    const strands: THREE.BufferGeometry[] = []
+    const addHair = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, width: number) => {
+      const path = new THREE.QuadraticBezierCurve3(a, b, c)
+      const geometry = new THREE.TubeGeometry(path, 14, width, 4, false)
+      const pos = geometry.getAttribute('position')
+      const point = new THREE.Vector3()
+      for (let j = 0; j <= 14; j++) {
+        const t = j / 14
+        const axis = path.getPointAt(t)
+        for (let k = j * 5; k < j * 5 + 5; k++) {
+          const emergence = THREE.MathUtils.smoothstep(t,0,0.21)
+          point.fromBufferAttribute(pos,k).lerp(axis,1 - (1 - 0.92*t*t) * emergence)
+          pos.setXYZ(k,point.x,point.y,point.z)
         }
       }
+      strands.push(geometry)
     }
-
+    const dango = this.face.corneaDepth !== undefined
+    const adult = this.morph.frame === 'adult'
+    const length = this.isDog ? 0.04 : adult ? 0.088 : 0.084
+    for (const side of [1, -1]) {
+      const pad = side > 0 ? this.face.whiskerL : this.face.whiskerR
+      const eye = side > 0 ? this.face.eyeL : this.face.eyeR
+      const count = this.isDog ? 3 : 9
+      for (let i = 0; i < count; i++) {
+        const row = i / (count - 1)
+        if (dango) {
+          // Three staggered rows emerge forward from the whisker cushion.
+          // The short lower vibrissae arc down more steeply at their tips.
+          const fan = .054 + .031 * Math.sin(i*2.09+.61*side)**2 + .006*(1-row)
+          const phase = Math.sin(i*4.39+side*.74)
+          const root = new THREE.Vector3(pad[0]-.004-.0013*(i%3),pad[1]+.005-.009*row,
+            pad[2]+side*(.0029*(i%3)+.001*phase))
+          const curve = root.clone().add(new THREE.Vector3(.014+.003*phase,
+            .019-.014*row+.003*phase,side*fan*.49))
+          const tip = root.clone().add(new THREE.Vector3(-.004-.012*row+.007*phase,
+            .003-.033*row+.005*phase,side*fan))
+          addHair(root,curve,tip,.000197*(.93+.13*phase))
+          continue
+        }
+        const fan = length * (0.56 + 0.42 * Math.sin(i*1.79 + 0.55)**2 + 0.03*side)
+        const root = new THREE.Vector3(pad[0] - 0.007 + 0.0015 * (i % 4), pad[1] + 0.006 - row*0.009,
+          pad[2] + side*(i % 3)*0.002)
+        const curve = root.clone().add(new THREE.Vector3(0.029 - 0.015*row,
+          fan*(0.19-0.13*row), side*fan*0.60))
+        const tip = root.clone().add(new THREE.Vector3(-fan*(0.08+0.38*row),
+          fan*(0.178-0.58*row + 0.045*Math.sin(i*3.76)), side*fan))
+        addHair(root,curve,tip, (adult ? 0.000245 : 0.00031) * (1 - 0.23*(i%2)))
+      }
+      if (this.isDog) continue
+      for (let i = 0; i < 3; i++) {
+        const root = new THREE.Vector3(eye[0] - (adult ? .009 : .012), eye[1] + (adult ? .015 : .011) + i*0.002,
+          eye[2] + side*0.0018*i)
+        if (dango) root.x -= .003
+        const tip = root.clone().add(new THREE.Vector3(-0.004 + i*0.003,(adult ? .027 : .032)+0.008*Math.sin(i*4+side),side*(0.009+0.009*i)))
+        const curve = root.clone().lerp(tip,0.5).add(new THREE.Vector3(0.008,0.009,-side*0.003))
+        addHair(root,curve,tip,0.00018)
+      }
+    }
+    const whiskers = new THREE.Mesh(mergeGeometries(strands), new THREE.MeshBasicMaterial({
+      color: this.morph.whiskerColor, transparent: true,
+      opacity: this.isDog ? 0.43 : dango ? .53 : .67, depthWrite: false
+    }))
+    for (const g of strands) g.dispose()
+    whiskers.renderOrder = 2
+    this.headMount.add(whiskers)
     this.group.add(this.headMount)
   }
 

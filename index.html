@@ -14,28 +14,21 @@
   <div id="fx-layer" aria-hidden="true"></div>
 
   <header class="hud-header">
-    <div class="brand-group">
-      <button id="pet-badge-btn" class="brand-btn" data-i18n-title="myPets">
-        <img src="/paw.svg" width="32" height="32" alt="" />
-        <span id="pet-name">黏黏</span>
-        <span class="affection-pill" title="Affection">
-          <svg viewBox="0 0 24 24" class="heart-ico"><path d="M12 21C-2 11 5 2 12 8C19 2 26 11 12 21Z"/></svg>
-          <span id="affection-val">25</span>
-        </span>
-      </button>
-    </div>
+    <button id="pet-badge-btn" class="brand-btn" aria-haspopup="dialog" aria-controls="modal-gallery" data-i18n-title="myPets">
+      <svg class="paw-ico" viewBox="0 0 36 36" aria-hidden="true">
+        <ellipse cx="5.3" cy="14.4" rx="3.4" ry="5" transform="rotate(-22 5.3 14.4)"/>
+        <ellipse cx="13" cy="8.3" rx="3.8" ry="5.5" transform="rotate(-8 13 8.3)"/>
+        <ellipse cx="23" cy="8.3" rx="3.8" ry="5.5" transform="rotate(8 23 8.3)"/>
+        <ellipse cx="30.7" cy="14.4" rx="3.4" ry="5" transform="rotate(22 30.7 14.4)"/>
+        <path d="M18 15.7c4.2 0 4.8 3 8.2 6.2 4.3 4.1 4.1 10.3-1.4 10.3-2.6 0-4.3-1.1-6.8-1.1s-4.2 1.1-6.8 1.1c-5.5 0-5.7-6.2-1.4-10.3 3.4-3.2 4-6.2 8.2-6.2Z"/>
+      </svg>
+      <span id="pet-name">团子</span>
+    </button>
 
     <div class="actions">
-      <button id="btn-upload" class="pill-btn accent-pill" data-i18n-title="uploadPet">
-        <svg viewBox="0 0 24 24"><path d="M12 3v12m0-12-4 4m4-4 4 4M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3"/></svg>
-        <span data-i18n="uploadPet">照片生成3D</span>
-      </button>
-      <button id="btn-gallery" class="pill-btn" data-i18n-title="myPets">
-        <svg viewBox="0 0 24 24"><circle cx="7" cy="9" r="2"/><circle cx="12" cy="6.5" r="2"/><circle cx="17" cy="9" r="2"/><path d="M7.5 16.5c0-3 2-5 4.5-5s4.5 2 4.5 5a2.8 2.8 0 0 1-2.8 2.8c-1 0-1.3-.5-1.7-.5s-.7.5-1.7.5a2.8 2.8 0 0 1-2.8-2.8Z"/></svg>
-        <span data-i18n="myPets">换宠物</span>
-      </button>
-      <button id="btn-theme" class="icon-btn" data-i18n-title="theme">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+      <button id="btn-upload" class="pill-btn" aria-haspopup="dialog" aria-controls="modal-studio" data-i18n-title="uploadPet">
+        <svg viewBox="0 0 24 24"><path d="M13 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-6M4 17l5-5 4 4 3-3 5 5M19 2v6m-3-3h6"/><circle cx="9" cy="8.5" r="1"/></svg>
+        <span data-i18n="customize">自定义</span>
       </button>
       <button id="btn-retro" class="pill-btn compact-pill" aria-pressed="false" data-i18n-title="retro">
         <svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg>
@@ -54,12 +47,9 @@
     </div>
   </header>
 
-  <div class="rail" role="group">
-    <button id="btn-music" aria-pressed="true" hidden data-i18n-title="music">
-      <svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/><path class="off-slash" d="m4 4 16 16"/></svg>
-    </button>
-    <button id="btn-sfx" aria-pressed="true" data-i18n-title="soundFx">
-      <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="on" d="M16 8.5q3.5 3.5 0 7m3-10q6 6.5 0 13"/><path class="off" d="m16 9.5 5 5m-5 0 5-5"/></svg>
+  <div class="rail" role="group" data-i18n-title="view">
+    <button id="btn-dance-options" aria-controls="dance-bar" aria-expanded="false" hidden data-i18n-title="danceOptions">
+      <svg viewBox="0 0 24 24"><path d="M8 18V6l12-3v12M8 10l12-3"/><ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></svg>
     </button>
     <button id="btn-plus" data-i18n-title="plus"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
     <button id="btn-minus" data-i18n-title="minus"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
@@ -67,93 +57,153 @@
   </div>
 
   <div class="dock">
-    <!-- Expanded Dance & Music Selector Bar (slides in cleanly when Dance mode is active) -->
     <div id="dance-bar" class="dance-bar" hidden>
       <div class="dance-row">
         <span class="row-label" data-i18n="danceTitle">舞蹈种类</span>
         <div id="dance-chips" class="chip-scroll"></div>
+        <button id="btn-stage-cam" class="mini-toggle" aria-pressed="true" data-i18n="stageCam">舞台镜头</button>
       </div>
       <div class="dance-row">
         <span class="row-label" data-i18n="musicTitle">背景音乐</span>
         <div id="music-chips" class="chip-scroll"></div>
-        <button id="btn-stage-cam" class="mini-toggle" aria-pressed="false" data-i18n="stageCam">舞台镜头</button>
+        <button id="btn-music" class="mini-toggle" aria-pressed="true" hidden data-i18n-title="music">
+          <svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/><path class="off-slash" d="m4 4 16 16"/></svg>
+        </button>
       </div>
     </div>
 
     <div class="tips">
       <span>
         <svg viewBox="0 0 24 24"><path d="M8 13V5a1.6 1.6 0 0 1 3.2 0v6-2a1.5 1.5 0 0 1 3 0v2-1a1.5 1.5 0 0 1 3 0v2a1.5 1.5 0 0 1 3 0v3a6.8 6.8 0 0 1-7 7c-3 0-4.6-1.4-6-3.3L3 13.3c-.9-1.6 1-3.2 2.4-2Z"/></svg>
-        <span id="tip-primary" data-i18n="tipPet">轻抚小猫看软毛起伏 · 长摸会翻肚皮</span>
+        <span id="tip-primary" data-i18n="tipPet">多摸一会儿就会翻身</span>
       </span>
       <i></i>
       <span class="tip-secondary">
         <svg viewBox="0 0 24 24"><path d="M7 8C-1 9-1 15 9 16.6M6 13l3.5 3.6L5 19M14 7q8 .8 8 4.8 0 3.3-8 4.5M18 4l-4.2 3L17 10"/></svg>
-        <span data-i18n="tipRotate">拖动空白处 360° 旋转 · 滚轮缩放</span>
+        <span data-i18n="tipRotate">拖动背景转视角</span>
       </span>
     </div>
 
-    <nav class="pose-nav" aria-label="Poses">
+    <!-- One calico face, with different ears, expressions and poses. -->
+    <svg class="pose-parts" aria-hidden="true" width="0" height="0">
+      <defs>
+        <g id="calico-head">
+          <path fill="#fffbef" d="M2.6 10.7 2.1 2.3Q2.4.6 4 1.5L10 6q4-1 8 0l5.8-4.6q1.8-1 2 .8l-.6 9.3c4.4 8-1.7 12-11 12S-2.6 20 2.6 10.7Z"/>
+          <path class="smoke" d="m3 2.1 6.6 4.7 4-.6Q12 12 8.1 13.8 4 15.2 1.7 15q.1-2 1.8-4Z"/>
+          <path class="ginger" d="m25 2.1-.6 9q1.6 2.2 1.5 4.3C19 16.8 16 10 15.2 6.3l3.1.6Z"/>
+          <path fill="#ffc0a1" stroke="none" d="m4.3 5.1.2 4.1L7.2 7Zm19.1 0-.1 4.3-2.8-2.3Z"/>
+          <path fill="none" stroke-width="1.25" d="M11.3 18.5q1.1 1.2 2.6-.7 1.6 1.9 2.7.7"/>
+          <path d="M12.7 16.8h2.4L14 18Z" stroke-width="1" fill="#b46155"/>
+        </g>
+        <g id="calico-alert">
+          <use href="#calico-head"/>
+          <g fill="#412f26" stroke="none">
+            <ellipse cx="8" cy="15.5" rx="1.55" ry="1.9"/>
+            <ellipse cx="20" cy="15.5" rx="1.55" ry="1.9"/>
+          </g>
+        </g>
+        <g id="calico-sleepy">
+          <use href="#calico-head"/>
+          <path fill="none" d="M5.7 15q2.1 2.5 4.4 0m7.8 0q2.2 2.5 4.4 0"/>
+        </g>
+        <g id="calico-tail">
+          <path d="M17 26C9 26 3 19 5 8" stroke-width="8.2" fill="none"/>
+          <path d="M17 26C9 26 3 19 5 8" stroke="#644b40" stroke-width="4.9" fill="none"/>
+          <path d="M14 25.8Q7 24 6.1 19" stroke="#e69a4c" stroke-width="4.9" fill="none"/>
+        </g>
+      </defs>
+    </svg>
+    <nav class="pose-nav" aria-label="Poses" data-i18n-title="poses">
       <button aria-pressed="true" data-pose="sit">
-        <svg class="cat-ico" viewBox="0 0 64 46">
-          <path d="M22 39c-6 0-10-4-10-10 0-8 5-14 11-16l1-7 6 4c2-.5 5-.5 7 0l6-4 1 7c3 2 5 6 5 11v15H22Z" fill="#f9e3c6" stroke="#5b3d28" stroke-width="2.2" stroke-linejoin="round"/>
-          <path d="M24 17c-4 1-7 5-8 10" fill="none" stroke="#d47638" stroke-width="5" stroke-linecap="round"/>
-          <path d="M12 31c-6 0-8 5-4 8 3 2 8 1 12 0" fill="none" stroke="#5b3d28" stroke-width="3" stroke-linecap="round"/>
-          <circle cx="31" cy="18" r="1.6" fill="#3a281d"/><circle cx="39" cy="18" r="1.6" fill="#3a281d"/>
-          <path d="M34 21.5h2l-1 1.5z" fill="#d97b73"/>
+        <svg class="cat-ico" viewBox="0 0 64 50" aria-hidden="true">
+          <path d="M28 43C8 49 6 38 12 35" stroke-width="8.2" fill="none"/>
+          <path d="M28 43C8 49 6 38 12 35" stroke="#644b40" stroke-width="4.9" fill="none"/>
+          <path d="M27 43q-7 2-11 1" stroke="#eea552" stroke-width="4.9" fill="none"/>
+          <path d="M32 18C29 24 18 24 18 36q0 10 9 10h16q5-.5 2-5l-1-17Z"/>
+          <path class="ginger" d="M19 36c0-9 9-10 13-16l3 4c-2 6-3 11-10 13Z"/>
+          <path class="smoke" d="M19 35q6-4 10 0l-2 7h-5q-3-2-3-7Z"/>
+          <path d="M24 32c7-1 8 6 7 9q5 1 2 5h-8M37 30v11q-3 1-2 4m6-12v9" fill="none"/>
+          <use href="#calico-alert" transform="translate(23 1) rotate(5 14 12)"/>
         </svg>
         <span data-i18n="sit">坐下</span>
       </button>
       <button aria-pressed="false" data-pose="loaf">
-        <svg class="cat-ico" viewBox="0 0 64 46">
-          <path d="M14 38c-4 0-7-3-7-8 0-9 8-14 19-14h11l3-6 4 5 5-4 1 7c4 2 7 6 7 12 0 5-3 8-8 8H14Z" fill="#f9e3c6" stroke="#5b3d28" stroke-width="2.2" stroke-linejoin="round"/>
-          <path d="M16 20c5-3 12-3 17 1" fill="none" stroke="#d47638" stroke-width="5" stroke-linecap="round"/>
-          <circle cx="43" cy="24" r="1.6" fill="#3a281d"/><circle cx="50" cy="24" r="1.6" fill="#3a281d"/>
-          <path d="M46 27h2l-1 1.5z" fill="#d97b73"/>
+        <svg class="cat-ico" viewBox="0 0 64 50" aria-hidden="true">
+          <path d="M5 35q1-16 23-16c13 0 25 4 27 15 1 7-6 9-13 9H21C8 43 5 39 5 35Z"/>
+          <path class="ginger" d="M6 35q2-16 26-15 1 9-6 11t-10 6Z"/>
+          <path class="smoke" d="M11 25q5-5 16-5 2 7-6 8-7 2-10-3Z"/>
+          <path d="M9 29q-6 10 17 9 5 .5 2 4c-13 2-28-1-19-13Z" fill="#e69a4c"/>
+          <path class="smoke" d="M16 38q4 1.5 11 .8 2 1.2 0 2.7-8 .7-12-.3Z"/>
+          <path d="M36 41q2-3 5 0 3-3 5 0" fill="none"/>
+          <use href="#calico-sleepy" transform="translate(30 14) rotate(4 14 12)"/>
         </svg>
         <span data-i18n="loaf">揣手</span>
       </button>
       <button aria-pressed="false" data-pose="stand">
-        <svg class="cat-ico" viewBox="0 0 64 46">
-          <path d="M17 24c-6-2-9-8-6-13" fill="none" stroke="#5b3d28" stroke-width="3" stroke-linecap="round"/>
-          <path d="M17 24c0-5 5-8 13-8h10l2-7 5 4c2-.5 4-.5 6 0l4-4 1 7c3 2 4 5 3 9-1 4-4 6-7 6v9h-5v-9H26v9h-5v-9c-3-1-4-4-4-7Z" fill="#f9e3c6" stroke="#5b3d28" stroke-width="2.2" stroke-linejoin="round"/>
-          <path d="M23 18c5-2 11-1 15 1" fill="none" stroke="#d47638" stroke-width="4.5" stroke-linecap="round"/>
-          <circle cx="47" cy="19" r="1.5" fill="#3a281d"/><circle cx="53" cy="19" r="1.5" fill="#3a281d"/>
+        <svg class="cat-ico" viewBox="0 0 64 50" aria-hidden="true">
+          <use href="#calico-tail" transform="translate(1 1)"/>
+          <path d="M21 29h20l1 12q5 5-3 5-4 1-6-13l-6-1v9q5 3 1 5h-5l-5-14Z" fill="#e6d6bf"/>
+          <path d="M14 31q-6-12 10-14l22-1q7 6 5 13l-1 12q6 4 1 5h-6l-4-13q-11 4-19 0l-2 8q6 4 0 5h-5Z"/>
+          <path class="ginger" d="M13.5 27q-1-10 15-9l9-1q1 11-9 11c-5 0-5-3-9 1Z"/>
+          <path class="smoke" d="M14 24q1-4 6-5 5 4 3 8-2 4-8 5Z"/>
+          <use href="#calico-alert" transform="translate(34 4) rotate(4 14 12)"/>
         </svg>
         <span data-i18n="stand">站立</span>
       </button>
       <button aria-pressed="false" data-pose="walk">
-        <svg class="cat-ico" viewBox="0 0 64 46">
-          <path d="M15 23c-5-3-7-10-3-14" fill="none" stroke="#5b3d28" stroke-width="3" stroke-linecap="round"/>
-          <path d="M15 23c1-5 6-7 13-7h12l2-7 5 4 5-4 1 7c3 2 4 5 3 9-1 3-3 5-6 6l4 9h-5l-4-8H28l-5 8h-5l4-9c-4-1-8-4-7-8Z" fill="#f9e3c6" stroke="#5b3d28" stroke-width="2.2" stroke-linejoin="round"/>
-          <path d="M22 18c5-2 10-1 14 1" fill="none" stroke="#d47638" stroke-width="4.5" stroke-linecap="round"/>
-          <circle cx="48" cy="19" r="1.5" fill="#3a281d"/><circle cx="54" cy="19" r="1.5" fill="#3a281d"/>
+        <svg class="cat-ico" viewBox="0 0 64 50" aria-hidden="true">
+          <use href="#calico-tail" transform="translate(1 -1) rotate(-3 16 27)"/>
+          <path d="M20 27h22l-5 14q4 4-1 5h-4l-1-4 2-10-9-1 2 7q8 0 5 5h-7l-7-9Z" fill="#e6d6bf"/>
+          <path d="M15 28c-4-8 4-14 13-13l20 2 1 12 8 9q7 0 4 5h-6l-14-11q-9 4-19-1l-7 11q4 4-1 4H8Z"/>
+          <path class="ginger" d="M15 25q-2-10 15-9l9 .8Q36 29 27 26q-5-1-6 4Z"/>
+          <path class="smoke" d="M15 22q2-5 10-5 1 6-3 10t-8 6l2-5Z"/>
+          <use href="#calico-alert" transform="translate(35 6) rotate(10 14 12)"/>
         </svg>
-        <span data-i18n="walk">自由走</span>
+        <span data-i18n="walk">走路</span>
       </button>
       <button id="btn-dance" aria-pressed="false" data-pose="dance">
-        <svg class="cat-ico" viewBox="0 0 64 46">
-          <path d="M22 39c-5 0-9-3-9-9 0-7 4-13 9-15l1-7 5 4c2-.5 5-.5 7 0l5-4 1 7c3 2 5 5 5 10l6-5 3 4-9 8v7H22Z" fill="#f9e3c6" stroke="#5b3d28" stroke-width="2.2" stroke-linejoin="round"/>
-          <path d="M18 28l-7-6 3-4 7 5" fill="#f9e3c6" stroke="#5b3d28" stroke-width="2.2" stroke-linejoin="round"/>
-          <circle cx="29" cy="18" r="1.5" fill="#3a281d"/><circle cx="36" cy="18" r="1.5" fill="#3a281d"/>
-          <path d="M51 6v10m0-10 6-1.5V14" fill="none" stroke="#e47a38" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="49" cy="16" r="2.2" fill="#e47a38"/><circle cx="55" cy="14.5" r="2.2" fill="#e47a38"/>
+        <svg class="cat-ico" viewBox="0 0 64 50" aria-hidden="true">
+          <path d="M35 39q15 7 18-9" stroke-width="8.2" fill="none"/>
+          <path d="M35 39q15 7 18-9" stroke="#644b40" stroke-width="4.9" fill="none"/>
+          <path d="M35 39q8 4 12 1" stroke="#e69a4c" stroke-width="4.9" fill="none"/>
+          <path d="M21 21q-7 0-8-5c-3-5-9-1-6 4q3 7 13 9l4 8-7-2c-6-2-7 5-2 6l10 3 6-5 4 6q1 3 7 1 3-2-2-5l-4-15q11-1 11-10c0-5-6-4-7 1l-9 3Z"/>
+          <path class="ginger" d="M21 28q7-2 7 4t-3 6Z"/>
+          <path class="smoke" d="m35 27 3 10-5-2q-4-5 2-8Z"/>
+          <use href="#calico-sleepy" transform="translate(12 2) rotate(-13 14 12)"/>
+          <path d="M51 17V6l9-3v11" fill="none" stroke-width="2.5"/>
+          <g stroke="none" fill="#66422b"><ellipse cx="48.4" cy="17.2" rx="3.8" ry="3"/><ellipse cx="57.4" cy="14.2" rx="3.8" ry="3"/></g>
+          <path d="m6 30 1 3 3 1-3 1-1 3-1-3-3-1 3-1Z" stroke="#bd7133" fill="#ffc150" stroke-width="1"/>
         </svg>
         <span data-i18n="dance">跳舞</span>
       </button>
     </nav>
   </div>
 
-  <div id="status-toast" role="status" class="status-toast show" data-i18n="loading">正在梳理 12 万根柔软猫毛…</div>
+  <div id="status-toast" role="status" class="status-toast show" data-i18n="loading">正在梳毛…</div>
 
   <!-- PET GALLERY MODAL -->
   <div id="modal-gallery" class="modal-backdrop" hidden>
-    <div class="modal-card gallery-card">
+    <div class="modal-card gallery-card" role="dialog" aria-modal="true" aria-labelledby="gallery-title">
       <div class="modal-head">
         <div>
-          <h2 data-i18n="galleryTitle">宠物之家</h2>
-          <p class="modal-sub" data-i18n="gallerySubtitle">选择内置萌宠，或上传自家宠物全身照生成专属 3D 软毛模型</p>
+          <h2 id="gallery-title" data-i18n="galleryTitle">宠物之家</h2>
         </div>
-        <button class="modal-close" data-close-modal="modal-gallery" aria-label="Close">×</button>
+        <button class="modal-close" data-close-modal="modal-gallery" data-i18n-title="close">×</button>
+      </div>
+      <div class="room-settings">
+        <span class="affection-pill" data-i18n-title="affection">
+          <svg viewBox="0 0 24 24" class="heart-ico"><path d="M12 21C-2 11 5 2 12 8C19 2 26 11 12 21Z"/></svg>
+          <span data-i18n="affection">亲密度</span>
+          <span id="affection-val">25</span>
+        </span>
+        <button id="btn-theme" class="secondary-btn" data-i18n-title="theme">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+          <span data-i18n="theme">换光线</span>
+        </button>
+        <button id="btn-sfx" class="secondary-btn" aria-pressed="true" data-i18n-title="soundFx">
+          <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="on" d="M16 8.5q3.5 3.5 0 7m3-10q6 6.5 0 13"/><path class="off" d="m16 9.5 5 5m-5 0 5-5"/></svg>
+          <span data-i18n="soundFx">音效</span>
+        </button>
       </div>
       <div id="pet-grid" class="pet-grid"></div>
       <div class="modal-foot">
@@ -167,13 +217,13 @@
 
   <!-- PHOTO TO 3D STUDIO MODAL -->
   <div id="modal-studio" class="modal-backdrop" hidden>
-    <div class="modal-card studio-card">
+    <div class="modal-card studio-card" role="dialog" aria-modal="true" aria-labelledby="studio-title">
       <div class="modal-head">
         <div>
-          <h2 data-i18n="studioTitle">照片生成专属 3D 萌宠</h2>
-          <p class="modal-sub" data-i18n="studioSubtitle">上传一张清晰的宠物全身照（侧面或 3/4 视角效果最佳），在本地智能提取毛色花纹与体型并生成可抚摸、可走路、可跳舞的 3D 模型</p>
+          <h2 id="studio-title" data-i18n="studioTitle">自定义宠物</h2>
+          <p class="modal-sub" data-i18n="studioSubtitle">选择一张全身照，给 3D 宠物换上照片里的毛色。侧面或斜侧面效果更好。</p>
         </div>
-        <button class="modal-close" data-close-modal="modal-studio" aria-label="Close">×</button>
+        <button class="modal-close" data-close-modal="modal-studio" data-i18n-title="close">×</button>
       </div>
 
       <div class="studio-body">
@@ -191,7 +241,8 @@
             </div>
           </label>
           <div class="studio-sample-row">
-            <button id="btn-sample-photo" type="button" class="secondary-btn" data-i18n="trySampleBtn">用示例宠物照体验</button>
+            <button id="btn-sample-photo" type="button" class="secondary-btn" data-i18n="trySampleBtn">试用示例照片</button>
+            <button id="btn-gallery" class="secondary-btn" aria-haspopup="dialog" aria-controls="modal-gallery" data-close-modal="modal-studio" data-i18n="myPets">换宠物</button>
           </div>
         </div>
 
@@ -264,10 +315,10 @@
 
   <!-- SCREENSHOT PHOTO BOOTH MODAL -->
   <div id="modal-shot" class="modal-backdrop" hidden>
-    <div class="modal-card shot-card">
+    <div class="modal-card shot-card" role="dialog" aria-modal="true" aria-labelledby="shot-title">
       <div class="modal-head">
-        <h2 data-i18n="shotTitle">萌宠写真馆</h2>
-        <button class="modal-close" data-close-modal="modal-shot" aria-label="Close">×</button>
+        <h2 id="shot-title" data-i18n="shotTitle">萌宠写真馆</h2>
+        <button class="modal-close" data-close-modal="modal-shot" data-i18n-title="close">×</button>
       </div>
       <div class="shot-tabs">
         <button id="shot-tab-clean" class="seg-tab" aria-pressed="true" data-i18n="shotClean">纯净高清原图</button>

@@ -71,7 +71,7 @@ class FluffyPetApp {
     new THREE.Vector4()
   ]
 
-  // Pet profiles (5 built-in presets + localStorage custom pets)
+  // Built-in and locally saved pets
   private presets: PetProfile[] = []
   private customPets: PetProfile[] = []
   private activePet!: PetProfile
@@ -79,6 +79,7 @@ class FluffyPetApp {
   // Pose & Animation state
   private activePose: PoseId = 'sit'
   private poseWeights: [number, number, number, number] = [1, 0, 0, 0] // sit, loaf, walk, stand
+  private poseVelocity = [0, 0, 0, 0]
   private targetWeights: [number, number, number, number] = [1, 0, 0, 0]
   private activeDance: DanceId = 'bop'
   private activeMusic: MusicId = 'kawaii'
@@ -122,7 +123,6 @@ class FluffyPetApp {
   private ndc = new THREE.Vector2()
   private floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
   private tmpVec = new THREE.Vector3()
-  private tmpQuat = new THREE.Quaternion()
 
   constructor() {
     this.initProfiles()
@@ -130,7 +130,6 @@ class FluffyPetApp {
     this.room = new CozySunRoom(this.scene)
     this.scene.add(this.petRoot)
 
-    // Load default Calico Niannian!
     void this.loadPet(this.presets[0], true)
 
     this.initUI()
@@ -169,15 +168,15 @@ class FluffyPetApp {
 
   private async loadPet(profile: PetProfile, silent = false) {
     const seq = ++this.loadSeq
-    this.activePet = profile
-
-    const modelKey = getModelKeyForPreset(profile.presetPattern, profile.morph.earStyle)
+    const modelKey = profile.isCustom && profile.morph.earStyle === 'cat' ? 'dango' :
+      getModelKeyForPreset(profile.presetPattern, profile.morph.earStyle)
     const [surface, customCanvas] = await Promise.all([
       loadGlbPetSurface(modelKey, profile.morph),
       profile.coatDataUrl ? loadCoatCanvasFromDataUrl(profile.coatDataUrl) : Promise.resolve(null)
     ])
     // Guard against rapid clicks in pet gallery
     if (seq !== this.loadSeq) return
+    this.activePet = profile
 
     if (this.customCoatTexture) {
       this.customCoatTexture.dispose()
@@ -187,12 +186,16 @@ class FluffyPetApp {
       this.customCoatTexture = createCoatTextureFromCanvas(customCanvas)
     }
 
+    this.reactions.endStroke()
+    this.reactions.brushTrail.length = 0
     this.surface = surface
     if (!this.skeleton) {
       this.skeleton = new PetSkeleton(surface.rig, surface.isCurledBackTail)
     } else {
       this.skeleton.setBindRig(surface.rig, surface.isCurledBackTail)
     }
+
+    this.skeleton.setContactSurface(surface)
 
     if (!this.furSystem) {
       this.furSystem = new PetFurSystem(surface, this.customCoatTexture, profile.morph)
@@ -307,6 +310,11 @@ class FluffyPetApp {
       this.camCtrl.reset()
       this.walker.resetToCenter()
     })
+    $('btn-dance-options').addEventListener('click', () => {
+      const panel = $('dance-bar')
+      panel.hidden = !panel.hidden
+      $('btn-dance-options').setAttribute('aria-expanded', String(!panel.hidden))
+    })
     $('btn-music').addEventListener('click', () => {
       const on = !this.sound.musicEnabled
       this.sound.setMusicEnabled(on)
@@ -391,11 +399,14 @@ class FluffyPetApp {
       card.className = 'pet-card' + (this.activePet?.id === pet.id ? ' active' : '')
       const name = this.i18n.lang === 'zh' ? pet.nameZh : pet.nameEn
       const badge = this.i18n.lang === 'zh' ? pet.badgeZh : pet.badgeEn
-      card.innerHTML = `
-        <img src="${pet.thumbnailUrl ?? '/paw.svg'}" alt="${name}" />
-        <strong>${name}</strong>
-        <span>${badge}</span>
-      `
+      const photo = new Image()
+      photo.src = pet.thumbnailUrl ?? './paw.svg'
+      photo.alt = name
+      const title = document.createElement('strong')
+      title.textContent = name
+      const subtitle = document.createElement('span')
+      subtitle.textContent = badge
+      card.append(photo, title, subtitle)
       card.addEventListener('click', () => {
         void this.loadPet(pet)
         this.closeModal('modal-gallery')
@@ -522,35 +533,44 @@ class FluffyPetApp {
       btn.disabled = true
       prog.hidden = false
 
-      const steps: TextKey[] = ['genStep1', 'genStep2', 'genStep3', 'genStep4']
-      for (let i = 0; i < steps.length; i++) {
-        txt.textContent = this.i18n.t(steps[i])
-        fill.style.width = `${(i + 1) * 25}%`
-        await new Promise(r => setTimeout(r, 180))
+      const progress = async (key: TextKey, percent: number) => {
+        txt.textContent = this.i18n.t(key)
+        fill.style.width = `${percent}%`
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
       }
-
-      const { profile } = buildCustomPetProfile({
-        name: nameInput.value.trim() || (this.i18n.lang === 'zh' ? '小乖' : 'Buddy'),
-        earStyle: this.studioEarStyle,
-        facing: this.studioFacing,
-        furLength: parseFloat(fluffSlider.value),
-        chonkiness: parseFloat(chonkSlider.value),
-        legLength: parseFloat(legSlider.value),
-        eyeColor: eyeInput.value,
-        noseColor: noseInput.value,
-        extracted: this.studioExtracted
-      })
-
-      this.customPets.unshift(profile)
-      saveCustomPets(this.customPets)
-      await this.loadPet(profile, true)
-
-      prog.hidden = true
-      fill.style.width = '0%'
-      btn.disabled = false
-      this.closeModal('modal-studio')
-      this.sound.playMeow(1.1)
-      this.showToast(this.i18n.t('genSuccess'), 2600)
+      const extracted = this.studioExtracted
+      try {
+        await progress('genStep2', 35)
+        const { profile } = buildCustomPetProfile({
+          name: nameInput.value.trim() || (this.i18n.lang === 'zh' ? '小乖' : 'Buddy'),
+          earStyle: this.studioEarStyle,
+          facing: this.studioFacing,
+          furLength: parseFloat(fluffSlider.value),
+          chonkiness: parseFloat(chonkSlider.value),
+          legLength: parseFloat(legSlider.value),
+          eyeColor: eyeInput.value,
+          noseColor: noseInput.value,
+          extracted
+        })
+        await progress('genStep3', 65)
+        this.setPose('sit')
+        this.walker.resetToCenter()
+        this.camCtrl.reset()
+        await this.loadPet(profile, true)
+        if (this.activePet !== profile) return
+        this.customPets.unshift(profile)
+        saveCustomPets(this.customPets)
+        fill.style.width = '100%'
+        this.closeModal('modal-studio')
+        this.sound.playMeow(1.1)
+        this.showToast(this.i18n.t('genSuccess'), 2600)
+      } catch {
+        this.showToast(this.i18n.lang === 'zh' ? '生成失败，请换一张全身照试试' : 'Could not build the pet. Try another full-body photo.')
+      } finally {
+        prog.hidden = true
+        fill.style.width = '0%'
+        btn.disabled = false
+      }
     })
   }
 
@@ -623,10 +643,12 @@ class FluffyPetApp {
 
   // ==================== POSE / MODE CONTROLS ====================
   private setPose(pose: PoseId) {
+    const wasWalking = this.activePose === 'walk'
     if (pose === 'dance') {
       const turnOn = this.activePose !== 'dance'
       if (turnOn) {
         this.activePose = 'dance'
+        this.targetWeights = [1, 0, 0, 0]
         this.walker.faceToward(this.camera.position.x, this.camera.position.z, 0.36)
         this.reactions.state.roll.wake()
         this.dances.setStyle(this.activeDance)
@@ -651,7 +673,7 @@ class FluffyPetApp {
       this.targetWeights = map[pose]
       if (pose === 'walk') {
         this.walker.pickNextRoamTarget()
-      } else {
+      } else if (wasWalking) {
         this.walker.faceToward(this.camera.position.x, this.camera.position.z, 0.48)
       }
     }
@@ -660,7 +682,10 @@ class FluffyPetApp {
       b.setAttribute('aria-pressed', String(b.dataset.pose === this.activePose))
     })
     const dancing = this.activePose === 'dance'
-    $('dance-bar').hidden = !dancing
+    document.body.classList.toggle('dancing', dancing)
+    $('dance-bar').hidden = true
+    $('btn-dance-options').hidden = !dancing
+    $('btn-dance-options').setAttribute('aria-expanded', 'false')
     $('btn-music').hidden = !dancing
     this.syncTipText()
   }
@@ -704,7 +729,7 @@ class FluffyPetApp {
     if (!this.skeleton || !this.surface) return null
     const ray = this.rayFromClient(clientX, clientY)
     this.petRoot.updateMatrixWorld()
-    return pickPetBody(ray, this.petRoot.matrixWorld, this.skeleton.matrices, this.surface.rig, this.activePet.morph.chonkiness)
+    return pickPetBody(ray, this.petRoot.matrixWorld, this.skeleton.matrices, this.surface)
   }
 
   private initPointerAndKeyboard() {
@@ -729,7 +754,7 @@ class FluffyPetApp {
       if (hit) {
         this.pointerMode = 'pet'
         c.className = 'petting'
-        this.handlePetContact(hit, e.clientX, e.clientY, 0, 0, true)
+        this.handlePetContact(hit, e.clientX, e.clientY, true)
       } else {
         this.pointerMode = 'orbit'
         c.className = 'dragging'
@@ -763,7 +788,7 @@ class FluffyPetApp {
       } else if (this.pointerMode === 'pet') {
         const hit = this.pickPet(e.clientX, e.clientY)
         if (hit) {
-          this.handlePetContact(hit, e.clientX, e.clientY, dx, dy, false)
+          this.handlePetContact(hit, e.clientX, e.clientY, false)
         } else {
           this.reactions.endStroke()
         }
@@ -804,7 +829,7 @@ class FluffyPetApp {
       'wheel',
       e => {
         // Don't hijack scroll inside modals
-        if ((e.target as HTMLElement)?.closest('.modal-card')) return
+        if ((e.target as HTMLElement)?.closest('.modal-card, .dance-bar')) return
         e.preventDefault()
         const factor = Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016))
         this.camCtrl.zoomBy(factor)
@@ -851,20 +876,11 @@ class FluffyPetApp {
     hit: NonNullable<ReturnType<typeof pickPetBody>>,
     clientX: number,
     clientY: number,
-    dx: number,
-    dy: number,
     isTap: boolean
   ) {
     this.petUntil = this.elapsed + 0.72
 
-    // Convert screen stroke drag into world-space direction perpendicular to camera view
-    const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion)
-    const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion)
-    const worldDelta = camRight.multiplyScalar(dx * 0.0025).addScaledVector(camUp, -dy * 0.0025)
-    this.tmpQuat.copy(this.petRoot.quaternion).invert()
-
-    // Drive soft multi-point plush fur brush trail!
-    this.reactions.addBrushStroke(hit.localPoint, worldDelta, this.tmpQuat, this.elapsed)
+    this.reactions.addBrushStroke(hit.bindPoint, this.elapsed)
 
     // Gaze gently toward user's petting hand
     const nx = clientX / window.innerWidth - 0.5
@@ -908,10 +924,12 @@ class FluffyPetApp {
   }
 
   private spawnDanceNote() {
-    if (this.elapsed - this.lastNoteAt < 0.42) return
+    if (this.elapsed - this.lastNoteAt < 0.29) return
     this.lastNoteAt = this.elapsed
     // Project pet head world position to screen for cute rising music notes!
-    const p = this.petRoot.position.clone().add(new THREE.Vector3(0, 0.42, 0)).project(this.camera)
+    const p = new THREE.Vector3(...this.surface.rig.head).applyMatrix4(this.skeleton.matrices[4])
+    p.y += .087
+    p.applyMatrix4(this.petRoot.matrixWorld).project(this.camera)
     const sx = (p.x * 0.5 + 0.5) * window.innerWidth + (Math.random() - 0.5) * 110
     const sy = (-p.y * 0.5 + 0.5) * window.innerHeight
     const glyphs = ['♪', '♫', '✦', '♬']
@@ -937,14 +955,20 @@ class FluffyPetApp {
 
     if (!this.skeleton || !this.furSystem) return
 
-    // 1. Smooth pose weight interpolation
-    const poseDamp = 1 - Math.exp(-5.2 * dt)
+    // Preserve velocity across interrupted pose changes. The exact critically
+    // damped solution eases into a new pose without kicking the tail on frame one.
+    const rate = 8
+    const decay = Math.exp(-rate * dt)
     for (let i = 0; i < 4; i++) {
-      this.poseWeights[i] += (this.targetWeights[i] - this.poseWeights[i]) * poseDamp
+      const delta = this.poseWeights[i] - this.targetWeights[i]
+      const velocity = this.poseVelocity[i]
+      const slope = velocity + rate * delta
+      this.poseWeights[i] = this.targetWeights[i] + (delta + slope * dt) * decay
+      this.poseVelocity[i] = (velocity - rate * slope * dt) * decay
     }
 
     // 2. Petting & Reaction updates
-    const touching = this.pointerMode === 'pet' || this.spacePetting
+    const touching = (this.pointerMode === 'pet' && this.reactions.inContact) || this.spacePetting
     const isPetting = touching || this.elapsed < this.petUntil
     this.petIntensity += ((isPetting ? 1 : 0) - this.petIntensity) * (1 - Math.exp(-(isPetting ? 8 : 3.5) * dt))
 
@@ -978,13 +1002,16 @@ class FluffyPetApp {
     $('affection-val').textContent = String(Math.round(this.reactions.state.affection))
 
     // 3. True Root-Motion Walking across the sunlit room!
-    this.walker.step(dt, this.poseWeights[2], this.activePet.morph.legLength, touching)
+    const roll = this.reactions.state.roll
+    const ready = 1 - roll.gather
+    const walking = this.activePose === 'walk'
+    this.walker.step(dt, walking ? this.poseWeights[2] * ready : 0, this.surface.rig.legScale, touching || roll.active)
     this.petRoot.position.copy(this.walker.pos)
     this.petRoot.rotation.y = this.walker.heading
 
     // 4. Beat-Synchronized Dance Choreography!
     const trackMeta = MUSIC_TRACKS[this.activeMusic]
-    const danceSample = this.dances.step(dt, trackMeta.bpm)
+    const danceSample = this.dances.step(roll.active ? 0 : dt, trackMeta.bpm)
     const danceMeta = DANCE_LIST.find(d => d.id === this.activeDance) ?? DANCE_LIST[0]
     if (danceSample && danceSample.blend > 0.5 && danceSample.sparkleTrigger) {
       this.spawnDanceNote()
@@ -996,6 +1023,7 @@ class FluffyPetApp {
       weights: this.poseWeights,
       walkPhase: this.walker.walkPhase,
       walkSpeed: this.walker.normalizedSpeed,
+      ground: this.walker,
       turnRate: this.walker.turnRate,
       petIntensity: this.petIntensity,
       lookX: this.lookSmooth.x,
@@ -1005,13 +1033,14 @@ class FluffyPetApp {
       morph: this.activePet.morph
     })
 
-    // 6. Push Bones, Live Blink/Squint & Soft Petting Brush Trail to Velvety Micro-Fur + 3D Whiskers!
+    // Use one pose for the skin, fur and whiskers.
     this.furSystem.update(
       this.elapsed,
       this.skeleton.matrices,
       this.reactions.brushTrail,
       this.reactions.state.blink,
-      this.reactions.state.happySquint
+      this.reactions.state.happySquint,
+      danceSample?.blend ?? 0
     )
     this.faceDetails.update(this.skeleton.matrices)
 
@@ -1031,13 +1060,26 @@ class FluffyPetApp {
       this.pawWorldArr[i].set(this.tmpVec.x, this.tmpVec.y, this.tmpVec.z, contact)
     }
 
+    const shade = (slot: number, bone: number, point: [number, number, number], radius: number) => {
+      this.tmpVec.fromArray(point).applyMatrix4(this.skeleton.matrices[bone]).applyMatrix4(this.petRoot.matrixWorld)
+      this.room.setBodyShadow(slot, this.tmpVec, radius)
+    }
+    shade(0, 0, rig.pelvis, 0.082)
+    shade(1, 1, rig.spine, 0.08)
+    shade(2, 2, rig.chest, 0.082)
+    shade(3, 4, rig.head, rig.modelKey === 'dango' ? 0.055 : 0.069)
+    // Project the whole tail chain, including the resting tip.
+    for (let i=0;i<=6;i++){
+      shade(4+i,8+Math.min(i,5),rig.tail[i],rig.modelKey==='dango' ? .021-.00095*i : .027)
+    }
+
     // 7. Update Cozy Sunlit Room (animated dappled leaves, fluttering curtain, dynamic 4-paw contact shadows, dance glow!)
     this.room.update(
       dt,
       this.elapsed,
       this.walker.pos,
       this.walker.heading,
-      this.poseWeights[0] + this.poseWeights[1],
+      Math.max(roll.gather, this.poseWeights[0] + this.poseWeights[1]),
       danceSample ? danceSample.blend : 0,
       danceMeta.accentColor,
       danceSample ? danceSample.beatPulse : 0,
@@ -1052,12 +1094,17 @@ class FluffyPetApp {
       this.walker.pos,
       this.walker.heading,
       this.activePose === 'walk',
-      this.reactions.state.roll.bellyUp,
-      this.activePose === 'dance'
+      roll.phase,
+      this.activePose === 'dance',
+      Math.max(this.poseWeights[1], roll.gather),
+      this.tmpVec.fromArray(rig.head).applyMatrix4(this.skeleton.matrices[4]).y,
+      !$('dance-bar').hidden,
+      this.poseWeights[0] * ready,
+      this.tmpVec.applyMatrix4(this.petRoot.matrixWorld)
     )
 
     // 9. Adaptive Fur LOD to keep silky smooth FPS on any GPU
-    if (!this.isRetro && this.elapsed > 1.5 && !document.hidden) {
+    if (!this.isRetro && !touching && this.petIntensity < 0.05 && this.elapsed > 1.5 && !document.hidden) {
       this.frameAccum += dt
       if (++this.frameSamples >= 40) {
         const avgMs = (this.frameAccum / this.frameSamples) * 1000

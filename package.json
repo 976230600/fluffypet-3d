@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --test tests/motion.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
