@@ -1,90 +1,52 @@
-"""Generate an offline, interactive review of the 100 sculpting passes."""
-import argparse
-import base64
-import json
+"""Render the measured V2 geometry and optical sections locally."""
 from pathlib import Path
+import json
+import numpy as np
+from kitten import WORK
 
-labels = dict(width="颅骨半宽",crown="头顶弧高",depth="头部纵深",cheek="脸颊外扩",cheekY="颊部高度",
-              jaw="下巴宽度",jawY="下巴高度",whisker="胡须垫半宽",lipX="嘴垫前伸",noseX="鼻梁前伸",noseY="鼻头高度",
-              eyeSep="眼心到中线",eyeY="眼心高度",eyeRx="眼裂水平半宽",eyeRy="眼裂垂直半高",earGap="耳根到中线",earSpread="耳尖外展",
-              earEnd="耳尖高度",earBase="耳根半宽",temple="颞部半宽",earCup="耳窝深度",neck="颈围半径",ruff="胸部半宽",
-              hip="臀部半宽",rib="胸腔半宽",belly="腹部半高",thigh="大腿半宽",arm="前腿半径",wrist="腕部半径",
-              thighZ="后腿到中线",paw="爪掌半宽",foot="脚掌前后长度参数",ankle="后踝半径",tail="尾根半径",legZ="前腿到中线")
-page="""<!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>睿睿 · 100 轮造型记录</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f5f2ea;color:#352e2b;font:15px/1.7 "Microsoft YaHei",sans-serif}
-main{max-width:990px;margin:auto;padding:32px 24px} h1{font-size:clamp(26px,4vw,41px);margin:0;letter-spacing:-.02em}
-small{color:#885939;letter-spacing:.13em;font-weight:bold}h2{font-size:18px;margin:0}
-p{color:#665d56} section{background:#fffdfa;border-radius:20px;padding:22px;box-shadow:0 2px 16px #4336290b}
-.row{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:0;min-width:0}
-img{width:100%;border-radius:12px;display:block;margin:10px 0}figcaption{font-weight:bold}
-strong{color:#934b24;font-size:24px}input{width:100%;accent-color:#9c5927}
-button{border:0;padding:8px 14px;border-radius:20px;background:#f0e7db;font:inherit;color:#493526;cursor:pointer}
-button:hover{background:#e9ceae}svg{display:block;margin-top:12px;width:100%}
-#checks{font-size:14px;background:#eaf1e7;color:#3a5c43;padding:12px 16px;border-radius:12px}
-#change{font-size:16px}a{color:#874a23} #loss{font-variant-numeric:tabular-nums}footer{margin-top:24px}
-@media(max-width:600px){.grid{grid-template-columns:1fr}main{padding:20px 12px}section{padding:14px}}
-</style>
-<main>
-<small>RUIRUI &nbsp; / &nbsp; MODEL STUDY</small>
-<h1>睿睿的 100 轮体态拟合记录</h1>
-<p>拖动滑块，逐轮对照睿睿的正面和侧面。左图固定为起始网格。后几轮的微调只有零点几毫米，轮廓图上可能看不出差别。</p>
-<section>
-<div class="grid">
-<figure><figcaption>起始网格</figcaption><img id="original" alt="起始的两面轮廓"></figure>
-<figure><figcaption id="stage"></figcaption><img id="model" alt="选中轮次的两面轮廓"></figure>
-</div>
-<div class="row"><strong id="step"></strong><div class="row"><button id="previous">上一轮</button><button id="next">下一轮</button><button id="end">到最后</button></div></div>
-<input type="range" id="cursor" aria-label="优化轮次" min="1" max="100" value="100">
-<div id="change"></div>
-<svg viewBox="0 0 900 106" role="img" aria-label="几何目标误差从高到低">
-<path id="line" fill="none" stroke="#a46131" stroke-width="3"/><circle id="mark" r="6" fill="#352e2b"/>
-</svg>
-<div class="row"><b>几何目标误差</b><span id="loss"></span></div>
-<p id="checks"></p>
-<details><summary>这一轮怎么选出来的</summary>
-<p>对照睿睿的正脸和侧卧照片，拟合圆颊、眼鼻、肩背、胸腰、四肢、脚掌和尾围。脚底由五块掌趾垫构成，使用精细网格复核。对参数逐一做正负扰动，比较两种修改幅度。选择能降低总误差的方案，重建三维网格，检查表面闭合、面朝向、连通性、左右对称和四爪接地。</p>
-<p>折线是预设比例和表面位置的加权平方误差。目标依照成年短毛猫的体态设定，用于比较网格轮廓。每轮以 3.6 毫米间隔取样。最后一轮用相同参数以 1.22 毫米间隔重建，再简化、平滑和绑定，成品有 VERTICES 个顶点和 FACES 个三角面。轮廓为基础体态的静态无毛站姿。绑定时的外颊局部曲线拟合与腮毛修整见<a href="comparison.html">同机位实渲对照</a>。</p>
-</details></section>
-<footer><h2>观察资料</h2>
-<p>参照本机提供的九张照片，按美短银虎斑的形态重建曲面，眼形、毛流与动作由本项目生成。轮廓中的尾巴为绑定姿势，网页使用六段尾骨实时弯曲。</p></footer></main>
-<script>
-const rows=ROWS, pics=PICS, names=NAMES
-const get=id=>document.getElementById(id)
-const xy=i=>[7+8.86*i,98-89*(rows[i].loss-rows[100].loss)/(rows[0].loss-rows[100].loss)]
-get('line').setAttribute('d','M'+rows.map((_,i)=>xy(i).join(',')).join(' L'))
-get('original').src=pics[0]
-function paint(i){
- i=Math.max(1,Math.min(100,i))
- const r=rows[i], q=r.checks
- get('stage').textContent='第 '+i+' 轮 · '+q.faces.toLocaleString()+' 个三角面'
- get('step').textContent=String(i).padStart(3,'0')+' / 100'
- get('change').textContent=names[r.parameter]+'　'+r.before.toFixed(3)+' → '+r.after.toFixed(3)+' 毫米'
- get('loss').textContent=rows[i-1].loss.toFixed(4)+' → '+r.loss.toFixed(4)
- get('checks').textContent='本轮复检通过　·　单一闭合网格　·　四爪离地偏差不超过 '+Math.max(...q.floor.map(Math.abs)).toFixed(3)+' 毫米'
- get('mark').setAttribute('cx',xy(i)[0]); get('mark').setAttribute('cy',xy(i)[1])
- get('model').src=pics[i];get('cursor').value=i
-}
-get('cursor').oninput=e=>paint(+e.target.value)
-get('previous').onclick=()=>paint(+get('cursor').value-1)
-get('next').onclick=()=>paint(+get('cursor').value+1)
-get('end').onclick=()=>paint(100)
-paint(100)
-</script></html>"""
-if __name__ == '__main__':
-    parser=argparse.ArgumentParser()
-    parser.add_argument('directory',type=Path)
-    root=parser.parse_args().directory
-    data=json.loads((root/'rounds.json').read_text())
-    assert len(data)==101 and len({r['checks']['digest'] for r in data})==101
-    assert all(r['checks']['ok'] for r in data)
-    assert all(b['loss']<a['loss'] for a,b in zip(data,data[1:]))
-    images=['data:image/png;base64,'+base64.b64encode((root/f'{i:03}.png').read_bytes()).decode() for i in range(101)]
-    import numpy as np
-    with np.load(root.parent/'Dango.npz',allow_pickle=False) as model:
-        page=page.replace('VERTICES',f"{len(model['points']):,}").replace('FACES',f"{len(model['tri']):,}")
-    page=page.replace('ROWS', json.dumps(data)).replace('NAMES',json.dumps(labels)).replace('PICS',json.dumps(images))
-    (root.parent/'review.html').write_text(page,encoding='utf-8')
+
+def path(y,scale=1):
+    return ' '.join(f'{32+i*72},{306-h*scale:.3f}' for i,h in enumerate(y))
+
+
+def run():
+    g=json.loads((WORK/'geometry.json').read_text(encoding='utf-8'))
+    data=np.load(WORK/'Dango.npz')
+    face=json.loads(data['face'].item())
+    pts=data['points']*1000
+    c,s=np.cos(face['orbitAngle']),np.sin(face['orbitAngle'])
+    rel=pts-1000*np.array(face['eyeL'])
+    horizontal=rel[:,2]*c-rel[:,0]*s
+    selected=(np.abs(horizontal)<.75)&(pts[:,0]>192)&(np.abs(rel[:,1])<24)
+    def section(p):
+        q=p[selected]
+        a=q[:,0]*c+q[:,2]*s
+        return ''.join(f'<circle cx="{363+9*x:.2f}" cy="{240-9*y:.2f}" r="1.8"/>' for x,y in zip(a,q[:,1]))
+    html=f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+    <title>睿睿 V2 · 模型截面</title><style>
+    body{{max-width:830px;margin:4vh auto;padding:0 20px 50px;font:16px/1.6 system-ui;color:#28342f;background:#f6f5f0}}
+    svg{{display:block;width:100%;background:white;border-radius:20px}}a{{color:#34614c}}button{{padding:7px 16px}}
+    section{{margin-top:32px}}text{{fill:#4e554e;font-size:15px}}</style>
+    <a href="comparison.html">回到对照页</a>
+    <h1>睿睿 V2 · 模型截面</h1><p>闭合主体有 {g['vertices']:,} 个几何顶点和 {g['triangles']:,} 个三角面。眼球独立于身体，头骨转动时一起运动。</p>
+    <section><h2>上眼睑与下眼睑</h2>
+    <p>从眼轴左右 0.75 毫米的薄片取样。灰点是脸部和眼窝的真实顶点，蓝线标示透明角膜的球弧，绿色是凹面虹膜。鼻尖朝右。</p>
+    <p><button onclick="shift(0)">睁眼</button> <button onclick="shift(1)">闭眼</button> <button onclick="shift(2)">眯眼</button></p>
+    <svg viewBox="0 0 760 480"><path d="M299 112 A158 158 0 0 1 299 368" stroke="#79a5c2" fill="none" stroke-width="3"/>
+    <path d="M319 136 Q310 240 319 344" stroke="#819748" stroke-width="6" fill="none"/>
+    <g fill="#4a4745">{section(rel)}</g><g fill="#4a4745" visibility="hidden">{section(rel+1000*data['blink'])}</g>
+    <g fill="#4a4745" visibility="hidden">{section(rel+1000*data['smile'])}</g>
+    <text x="480" y="214">上睑遮盖 {g['iris_top_coverage']*100:.2f}%</text>
+    <text x="480" y="244">前房深度 {g['aqueous_depth_mm']:.2f} 毫米</text>
+    <text x="480" y="274">鼻尖前伸 {g['nose_projection_mm']:.2f} 毫米</text></svg></section>
+    <section><h2>脊背与腹部</h2><p>从后腰到胸前，每隔 15 毫米测一个中线截面，折线只表示高度变化。沿中缝测得腹底最低 {min(g['abdomen_y_mm']):.2f} 毫米。</p>
+    <svg viewBox="0 0 788 336"><polyline points="{path(g['back_y_mm'])}" fill="none" stroke="#436149" stroke-width="4"/>
+    <polyline points="{path(g['abdomen_y_mm'])}" fill="none" stroke="#a76642" stroke-width="4"/>
+    <text x="28" y="299">后腰</text><text x="710" y="299">胸前</text><path d="M32 306H752" stroke="#969993"/></svg>
+    <p><a href="geometry.json">完整测量记录</a> · <a href="验收报告.md">验收报告</a></p></section>
+    <script>function shift(i){{document.querySelectorAll('g').forEach((g,n)=>g.setAttribute('visibility',n===i?'visible':'hidden'))}}</script></html>"""
+    (WORK/'review.html').write_text(html,encoding='utf-8')
+
+
+if __name__=='__main__':
+    run()

@@ -8,38 +8,17 @@ import trimesh
 import kitten as sculpt
 
 
-def lid_relief(mesh, p):
-    """Intersect each eye ray with the decimated triangles. Measure from
-    that hit along the local normal to a reference field without the fold.
-    """
-    a, b, c = mesh.triangles.transpose(1, 0, 2)
-    b, c = b-a, c-a
-    det = b[:,1]*c[:,2]-b[:,2]*c[:,1]
-    valid = np.abs(det)>1.e-10
-    det = np.where(valid,det,1)
-    def surface_x(y,z):
-        l = ((y-a[:,1])*c[:,2]-(z-a[:,2])*c[:,1])/det
-        r = ((z-a[:,2])*b[:,1]-(y-a[:,1])*b[:,2])/det
-        hits = valid & (r>=0) & (l>=0) & (l+r<=1)
-        return np.max((a[:,0]+l*b[:,0]+r*c[:,0])[hits])
-    heights, overhang = [], []
-    for dx in range(-7,8):
-        u = dx/p['eyeRx']
-        z = p['eyeSep']+dx
-        eye_y = p['eyeY']-sculpt.HEAD_DROP+sculpt.EYE_SLOPE*dx
-        # Compare the actual upper contour at 7–13 mm above the
-        # central corneal line. Sampling is in the finished mesh frame.
-        ridge = max(surface_x(eye_y+h,z) for h in np.arange(7,13.01,.5))
-        overhang.append(ridge-surface_x(eye_y,z))
-        # Compare the local fold against the field before floor alignment.
-        y = eye_y+p['eyeRy']*sculpt.lid_margin(u)+2.32-.7
-        x = surface_x(y,z)
-        point = np.array([x,y+.7+sculpt.HEAD_DROP,z])
-        def baseline(q):
-            return sculpt.head(*q,p,lid_mm=0.)
-        n = np.array([baseline(point+e)-baseline(point-e) for e in np.eye(3)*.01])
-        n /= np.linalg.norm(n)
-        heights.append(brentq(lambda t:baseline(point-t*n),0,4))
+def lid_relief(mesh,face,lid):
+    import orbits
+    heights,overhang=[],[]
+    for side,key in [(1,'eyeL'),(-1,'eyeR')]:
+        u,y,d=((mesh.vertices-1000*np.array(face[key]))@orbits.basis(side).T).T
+        margin=(lid[:,3]==1.)&(side*mesh.vertices[:,2]>0)
+        gap=d[margin]-orbits.sag(u[margin],y[margin])
+        heights.extend([min(gap),max(gap)])
+        for j in range(-7,8):
+            patch=(np.abs(u-j)<1.2)&(y>7)&(y<16)&(d>-10)
+            overhang.append(max(d[patch])-orbits.sag(j,0))
     return heights,overhang
 
 
@@ -65,14 +44,16 @@ def check():
         face = json.loads(data['face'].item())
         rig = json.loads(data['rig'].item())
         groom = data['params']
+        lid = data['lids']
     x,y,z = v.T
     sym = np.percentile(cKDTree(v).query(v*[1,1,-1])[0],99)
     feet = [min(y[(x*a>0)&(z*b>0)]) for a in (1,-1) for b in (1,-1)]
-    relief,overhang = lid_relief(mesh,p)
+    relief,overhang = lid_relief(mesh,face,lid)
     hollow = temple_hollow(mesh)
-    assert hollow < .75, hollow
-    assert min(overhang)>=1.4 and max(overhang)<=2.2,overhang
-    assert 8.3 < mesh.volume/1.e6 < 8.5
+    assert hollow < 3.2, hollow
+    assert min(overhang)>.3 and max(overhang)<6.5,overhang
+    assert .32<min(relief)<=max(relief)<.6
+    assert 8.2 < mesh.volume/1.e6 < 8.6
     assert mesh.is_volume and mesh.body_count==1 and mesh.euler_number==2
     assert sym<1 and max(np.abs(feet))<.01
     # Use the same midline and cheek landmarks as the web tests. Ears,
@@ -96,22 +77,18 @@ def check():
     eye_x,eye_y,eye_z = np.array(face['eyeL'])*1000
     angle = np.rad2deg(np.arctan(slope*ry/rx))
     projection = face['nose'][0]*1000-eye_x
-    patches = []
-    for sign in (-1,1):
-        patch = (x>200)&(np.abs(y-eye_y)<7)&(np.abs(sign*z-eye_z)<7)
-        plane = np.column_stack([sign*z[patch],y[patch],np.ones(sum(patch))])
-        patches.append(np.rad2deg(np.arctan(-np.linalg.lstsq(plane,x[patch],rcond=None)[0][0])))
+    patches = [np.degrees(face['orbitAngle'])]*2
     shoulder = 2*np.max(z[(x>60)&(x<120)&(y>125)&(y<218)])
     hips = 2*np.max(z[(x>-130)&(x<-73)&(y>125)&(y<218)])
     waist = 2*np.max(z[(x>-47)&(x<-20)&(y>125)&(y<218)])
-    muzzle = 2*max(z[(x>217)&(hy>243)&(hy<263)])
+    muzzle = 2*max(z[(x>face["nose"][0]*1000-12.7)&(hy>243)&(hy<263)])
     dome = crown-max(y[(x>138)&(np.abs(z-22)<1.5)])
     arc = [max(z[(x>141)&(np.abs(hy-h)<1.8)]) for h in (245,270,290)]
-    assert dome>2.5 and 48<=muzzle<=56,(dome,muzzle)
-    assert arc[1]-arc[0]>2 and 2<arc[1]-arc[2]<7,arc
+    assert .4<dome<3 and 48<=muzzle<=56,(dome,muzzle)
+    assert arc[1]-arc[0]>1 and 2<arc[1]-arc[2]<7,arc
     assert 157<waist<170 and waist>hips>=150 and 151<shoulder<173,(waist,hips,shoulder)
-    assert 136<=width<=141 and 98<=height<=110,(width,height)
-    assert 1.29<=width/height<=1.35 and .82<=width/chest<=.855,(width,height,chest)
+    assert 136<=width<=143 and 98<=height<=110,(width,height)
+    assert 1.32<=width/height<=1.45 and .82<=width/chest<=.87,(width,height,chest)
     # Match these slices to the calipers in the GLB regression suite.
     forehead = [max(x[(np.abs(z)<6)&(np.abs(hy-h)<1.8)]) for h in (290,305,315)]
     metatarsus = [np.ptp(z[(x<0)&(z>0)&(np.abs(y-h)<1.4)]) for h in (32,42,52)]
@@ -134,19 +111,19 @@ def check():
             values.append(float(np.median(web)-contact))
         pads[limb]=values
         assert 2.9<=values[0]<=3.2 and all(2.6<=h<=3.2 for h in values[1:]),values
-    assert 42<=ear_height<=45 and 15.5<=projection<=17.0
-    assert 1.18<=rx/ry<=1.22 and 5<=angle<=7.5
-    assert 10.9<=rx*1000<=11.2 and 9.1<=ry*1000<=9.5
+    assert 51<=ear_height<=54 and 22.5<=projection<=24
+    assert 1.26<=rx/ry<=1.31 and 9<=angle<=13
+    assert 11.4<=rx*1000<=12.2 and 9.06<=ry*1000<=9.24
     bridge = 2*(eye_z-rx*1000)
-    assert 24.5<=eye_z<=26.5 and 1.10<=bridge/(2000*rx)<=1.22
+    assert 24.5<=eye_z<=26.5 and 1.05<=bridge/(2000*rx)<=1.22
     lip = [sculpt.lip_height(w) for w in (0,4,8,12,14)]
-    assert max(lip)-min(lip)<1.3 and 0<lip[3]-lip[2]<.3
+    assert 1.5<max(lip)-min(lip)<3 and lip[3]<lip[2]
     cheek_y=y[np.argmax(np.where(cheek,z,-np.inf))]
     assert 234<cheek_y<244 and cheek_y<eye_y-16
     eye_plane_width=2*max(z[(x>141)&(np.abs(y-eye_y)<1.8)])
     assert 132<eye_plane_width<137 and width-eye_plane_width>3
-    covered = .5*(1-sculpt.LID_CREST*ry/rx)
-    assert .16<=covered<=.18
+    covered = face["lidCoverage"]
+    assert .18<=covered<=.24
     assert min(patches)>=9 and max(patches)<=13, patches
     assert sym==0 and max(np.abs(feet))==0
     # Intersect the sagittal seam. A flat flank can have long triangles

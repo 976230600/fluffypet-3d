@@ -3,8 +3,9 @@
 export const pigmentGLSL = `
 uniform float uChestnut;
 uniform float uDango;
-varying vec3 vTabby;
-uniform vec3 uFollicles[12];
+varying float vLiner;
+varying float vPalpebra;
+uniform vec3 uFollicles[16];
 uniform float uNoseY;
 
 // Both the ribbons and undercoat receive warm bounce below the whisker pads.
@@ -37,23 +38,23 @@ vec3 dangoMuzzle(vec3 col, vec3 bind, vec3 leather) {
   if(p.x<204. || y>10. || y< -29. || w>28.) return col;
   float front=smoothstep(205.,217.,p.x);
   // Keep this rest curve registered to lip_height in the sculpt.
-  float lip=y+12.90+1.22*(1.-exp(-w*w/12.))-.28*smoothstep(5.5,14.,w);
-  float tail=1.-smoothstep(6.,15.,w);
-  float seam=exp(-1.81*w*w)*smoothstep(-13.55,-12.55,y)*(1.-smoothstep(-5.,-3.,y));
-  float mouth=exp(-2.36*lip*lip)*tail;
+  float lip=y+13.9+1.7*(1.-exp(-w*w/18.))+.66*smoothstep(4.,16.,w);
+  float tail=1.-smoothstep(9.,17.,w);
+  float seam=exp(-1.81*w*w)*smoothstep(-14.4,-13.4,y)*(1.-smoothstep(-5.,-3.,y));
+  float mouth=exp(-1.78*lip*lip)*tail;
   float cleft=exp(-.24*w*w-.072*(y+8.4)*(y+8.4));
   float roll=exp(-.129*(lip+1.)*(lip+1.))*tail;
   float chin=exp(-.023*(y+19.)*(y+19.)-.0031*w*w);
   col*=1.-.22*chin;
   col*=1.-front*(.22*cleft+.25*roll);
-  col=mix(col,vec3(.103,.067,.05),front*max(.74*seam,.55*mouth));
+  col=mix(col,vec3(.062,.039,.033),front*max(.88*seam,.67*mouth));
   float pores=0.;
-  for(int i=0;i<12;i++){
+  for(int i=0;i<16;i++){
     vec2 d=vec2(w,p.y)-uFollicles[i].zy*1000.;
     d.y-=.23*d.x;
     pores=max(pores,(.88+.12*cos(5.*float(i)))*exp(-dot(d*d,vec2(.83,1.44))));
   }
-  col=mix(col,vec3(.089,.056,.04),front*.85*pores);
+  col=mix(col,vec3(.089,.056,.04),front*.56*pores);
   // Low, broad nasal shield with a dark alar rim and curved nares.
   float top=y-3.78+.018*w*w+.27*exp(-.34*w*w);
   float wing=w-7.2+.074*(y-.83)*(y-.83);
@@ -73,7 +74,13 @@ vec3 dangoMuzzle(vec3 col, vec3 bind, vec3 leather) {
 }
 
 vec3 coatPigment(vec3 texel, vec3 p) {
-  if (uDango > 0.5) return vTabby;
+  if (uDango > .5) {
+    // Lid skin is continuous with its neighbours. Reduce high-contrast
+    // mip bleed from the inner canthus on the moving outer roll.
+    float lid=smoothstep(.018,.36,vPalpebra);
+    float nap=.032*sin(1920.*p.z+617.*p.y)*cos(3485.*p.y);
+    return mix(texel,vec3(.408,.381,.342)+nap,.81*lid);
+  }
   if (uChestnut < 0.5) return texel;
   float y = p.y, x = p.x, z = p.z;
   float grain = dot(texel, vec3(0.30, 0.59, 0.11));

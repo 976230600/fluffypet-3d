@@ -1,3 +1,4 @@
+import { CatEyes } from './catEyes'
 import { pigmentGLSL } from './pigment'
 import * as THREE from 'three'
 import type { BrushPoint, PetMorphology } from '../types'
@@ -5,13 +6,16 @@ import { BONE_COUNT } from './skeleton'
 import type { GlbPetSurfaceData } from './glbCatLoader'
 
 export const MAX_BRUSH_POINTS = 5
-export const MAX_STRANDS = 148000
-export const DEFAULT_STRANDS = 122000
+export const MAX_STRANDS = 208000
+export const DEFAULT_STRANDS = 192000
 export const MIN_STRANDS = 48000
 
 const COMMON_SKIN_GLSL = `
-attribute vec3 aTabby;
-varying vec3 vTabby;
+attribute vec4 aLid;
+varying float vLiner;
+varying float vPalpebra;
+uniform vec3 uEyeL;
+uniform float uBlink,uOrbitAngle,uGlobe;
 uniform mat4 uBoneMatrices[${BONE_COUNT}];
 uniform vec4 uBrushPos[${MAX_BRUSH_POINTS}];   // xyz = bind point, w = strength
 uniform vec3 uBrushDir[${MAX_BRUSH_POINTS}];   // bind-space stroke direction
@@ -27,6 +31,21 @@ vec3 relaxedMuzzle(vec3 p) {
   float fold = smoothstep(-.021,-.0145,p.y-uNoseY)*(1.-smoothstep(-.0143,-.0123,p.y-uNoseY));
   p.y += .00113 * smoothstep(.03, .92, uHappySquint) * smoothstep(.208,.221,p.x) * curl * fold;
   return p;
+}
+// Constrain an intermediate blink to the sphere. Linear interpolation
+// between just the end points would cut straight through the glass.
+vec3 slideLid(vec3 p,vec4 lid) {
+  if(uDango<.5 || lid.w==0.)return p;
+  float side=sign(p.z);
+  float amount=smoothstep(0.,.93,max(uHappySquint,uBlink));
+  float seal=smoothstep(.91,1.,amount)*smoothstep(.84,1.,abs(lid.w));
+  float dy=mix(lid.x,lid.y,uHappySquint)*amount-.000041*sign(lid.w)*seal;
+  vec3 v=vec3(p.x,p.y,abs(p.z))-uEyeL;
+  float x=v.z*cos(uOrbitAngle)-v.x*sin(uOrbitAngle);
+  float k=uGlobe*uGlobe-x*x;
+  float depth=sqrt(max(1.e-9,k-(v.y+dy)*(v.y+dy)))-sqrt(max(1.e-9,k-v.y*v.y));
+  depth+=.000083*seal*step(0.,lid.w);
+  return p+vec3(cos(uOrbitAngle)*depth,dy,side*sin(uOrbitAngle)*depth);
 }
 uniform float uRetro;
 uniform vec3 uSunDir;
@@ -88,7 +107,7 @@ ${COMMON_SKIN_GLSL}
 
 void main() {
   mat4 skinM = computeSkinMatrix(aSkinIndex, aSkinWeight);
-  vec3 posedPos = (skinM * vec4(relaxedMuzzle(position), 1.0)).xyz;
+  vec3 posedPos = (skinM * vec4(slideLid(relaxedMuzzle(position),aLid), 1.0)).xyz;
   vec3 posedNorm = normalize(mat3(skinM) * normal);
 
   float press;
@@ -102,7 +121,8 @@ void main() {
   vWorldNorm = normalize(mat3(modelMatrix) * posedNorm);
   vBindPos = position;
   vBindFlow = aFurFlow;
-  vTabby = aTabby;
+  vLiner = aLid.z;
+  vPalpebra = abs(aLid.w);
   vUv = uv;
   vAnatUv = aAnatUv;
   vFurParam = aFurParam;
@@ -144,23 +164,8 @@ vec3 coatLight(vec3 p, vec3 n, float diffuse, vec3 ambient, vec3 sunDir, vec3 su
 }
 `
 
-// Shared by the surface and hair passes, including the very last sliver
-// of iris. Coordinates point outwards from the inner corner on both eyes.
-const APERTURE = `
-vec3 aperture(vec2 e, float closed, float joy, float slope) {
-  float arch = max(0.,1.-e.x*e.x);
-  float corner = smoothstep(.46,1.,-e.x);
-  float height = pow(arch,.539)*(1.-.12*corner);
-  float seam = mix(slope*e.x-.082*corner,.075*e.x+(.22+.26*joy)*arch-.14,closed);
-  float top = seam+(1.-closed)*height*.796*(1.-.094*e.x);
-  float bottom = seam-(1.-closed)*height*(.975+.082*e.x);
-  return vec3(top,bottom,max(abs(e.x)-1.,max(e.y-top,bottom-e.y)));
-}
-`
-
 const UNDERCOAT_FS = `
 ${COAT_LIGHT_GLSL}
-${APERTURE}
 ${pigmentGLSL}
 uniform highp sampler3D uNap;
 uniform sampler2D uBaseColorTex;
@@ -235,6 +240,11 @@ vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv, float strength) {
 
 void main() {
   vec3 baseN = normalize(vWorldNorm);
+  float softLid=smoothstep(.02,.48,vPalpebra);
+  if(softLid>0.) {
+    vec3 forward=normalize(uHeadBasis*vec3(.93,.07,sign(vBindPos.z)*.32));
+    baseN=normalize(mix(baseN,forward,softLid*(.64+.22*max(uHappySquint,uBlink))));
+  }
   float eyeMask = uDango > .5 ? 0. : vFurParam.w;
   float noseMask = vFurParam.y;
   float furRegionRaw = smoothstep(0.04, 0.25, vFurParam.x);
@@ -245,12 +255,11 @@ void main() {
 
   float roughSample = uHasRoughnessMap > 0.5 ? texture2D(uRoughnessTex, vUv).g : 0.84;
 
-  // Base PBR texture from realistic 19.5k-tri GLB (already linear via SRGB8_ALPHA8!)
+  // The sRGB base map is decoded to linear colour by the GPU.
   vec3 nativeCol = texture2D(uBaseColorTex, vUv).rgb;
   vec3 albedo = coatPigment(nativeCol, vBindPos);
 
-  // For Photo-to-3D custom pets: project user's real pet photo colors onto the 19.5k-tri furred body
-  // while preserving crisp sculpted eyes (custom iris tinted!) and glossy wet nose leather!
+  // Photo colour is projected independently of the baked atlas.
   if (uUseCustomCoat > 0.5) {
     vec2 chart = vAnatUv;
     // At the centre of a front-projected muzzle, a triangle can straddle
@@ -282,6 +291,7 @@ void main() {
 
   if (uDango > 0.5) {
     albedo = dangoMuzzle(albedo, vBindPos, uNoseColor);
+    albedo=mix(albedo,vec3(.006,.004,.004),vLiner);
     if (noseMask > .01) {
       vec3 pores = vec3(texture(uNap,vBindPos*86.).r,texture(uNap,vBindPos.zxy*79.).r,
                         texture(uNap,vBindPos.yzx*87.).r)-.5;
@@ -290,8 +300,7 @@ void main() {
     }
   }
 
-  // The two sockets share one aperture. Use local face coordinates so
-  // the tear duct, pupil and lid line stay registered while the head turns.
+  // Only legacy imported pets have eye colour on the body material.
   float lidCover = 0.0;
   float irisVisible = 0.0;
   vec3 irisDiffuse = vec3(0.);
@@ -299,7 +308,7 @@ void main() {
   vec3 irisAxis = n;
   vec3 eyeC = vBindPos.z >= 0.0 ? uEyeL : uEyeR;
   vec2 e = vec2(abs(vBindPos.z) - abs(eyeC.z), vBindPos.y - eyeC.y) / uEyeShape.xy;
-  if (vBindPos.x > eyeC.x - 0.021 && dot(e, e) < 4.85) {
+  if (uDango<.5 && vBindPos.x > eyeC.x - 0.021 && dot(e, e) < 4.85) {
     float signZ = sign(vBindPos.z);
     float close = smoothstep(0.0, 0.91, max(uBlink, uHappySquint));
     float y = e.y - uEyeShape.z * e.x;
@@ -325,35 +334,8 @@ void main() {
     float border = max(abs(e.x)-1.0, max(y-top,bottom-y));
     float line = (1.0-smoothstep(0.02,0.126,abs(border))) *
       (1.0-smoothstep(0.90,1.12,abs(e.x)));
-    if (uDango > .5) {
-      vec3 edges = aperture(e,close,uHappySquint,uEyeShape.z);
-      top=edges.x;
-      bottom=edges.y;
-      border=edges.z;
-      y=e.y;
-      // A soft pigment gradient under the actual moving hairs. At full
-      // closure this is the same tapered smile as the previous sculpt.
-      float upperLid=smoothstep(-.20,.42,y);
-      float aa=clamp(.54*fwidth(border),.025,.095);
-      float seamWidth=.072*sqrt(max(0.,1.-e.x*e.x));
-      float closedLine=1.-smoothstep(seamWidth-aa,seamWidth+aa,abs(border));
-      float fuzz=.006*sin(e.x*181.+5.*sin(e.x*61.))+.005*sin(e.x*82.+y*5.);
-      float gradient=exp(-pow(abs((border-.009+fuzz)/(.095+.025*upperLid+aa*.26)),2.));
-      line=mix(gradient,closedLine,close)*(1.-smoothstep(.87,1.01,abs(e.x)));
-      float fold=exp(-pow(abs((y-top-.166)/.132),2.))*(1.-smoothstep(.63,1.,abs(e.x)));
-      float crease=exp(-pow(abs((y-top-.37)/.18),2.))*(1.-smoothstep(.53,.96,abs(e.x)));
-      albedo*=1.+(.14*fold-.105*crease)*(1.-close);
-      float cornerFade=smoothstep(.14,.94,-e.x);
-      float lidOpacity=mix((.95+.04*upperLid)*(1.-.06*cornerFade),.90,close);
-      albedo=mix(albedo,mix(vec3(.006,.005,.005),uLidColor*.22,close),line*lidOpacity);
-      float medial=e.x+1.015;
-      float duct=length(vec2(medial*.72,y+uEyeShape.z+.115-.93*medial-2.2*medial*medial));
-      albedo=mix(albedo,vec3(.093,.051,.043),.85*(1.-smoothstep(.064,.185,duct))*(1.-close));
-    } else {
-      albedo=mix(albedo,vec3(.019,.009,.004),line*.97);
-    }
+    albedo=mix(albedo,vec3(.019,.009,.004),line*.97);
     float openness = (1.0 - smoothstep(-0.075,0.026,border)) * (1.0 - smoothstep(0.91,1.0,close));
-    if (uDango>.5) openness=(1.-smoothstep(-.114,.046,border))*(1.-smoothstep(.91,1.,close));
     lidCover = uDango > .5 ? 0. : socket * (1.0-openness);
     eyeMask = openness;
     if (uCatEye > 0.5) {
@@ -379,70 +361,6 @@ void main() {
         float glint = 1.0 - smoothstep(0.062,0.098,length(spec*vec2(1.04,0.78)));
         corneaSpecular += vec3(0.072,0.083,0.088) * light + vec3(1.05,1.1,1.14)*glint;
         corneaSpecular += vec3(0.047,0.062,0.065)*exp(-34.0*pow(abs(uv.y-0.34+0.23*uv.x*uv.x),2.0)) * (1.0-rad*0.7);
-      } else {
-        // Local eye frame: horizontal, vertical and outward. Refract the
-        // camera ray at the spherical cap into the aqueous humour, then
-        // intersect the iris plane 3.2 mm behind the corneal apex.
-        float ca=cos(uOrbitAngle), sa=sin(uOrbitAngle)*signZ;
-        irisAxis=normalize(uHeadBasis*vec3(ca,0.,sa));
-        vec3 eyeView=vec3(viewHead.z*ca-viewHead.x*sa,viewHead.y,viewHead.x*ca+viewHead.z*sa);
-        vec2 surface=vec2(e.x*signZ*uEyeShape.x/ca,e.y*uEyeShape.y);
-        float radius=.0255;
-        float cap=sqrt(max(.000001,radius*radius-dot(surface,surface)));
-        vec3 normal=normalize(vec3(surface,cap));
-        vec3 ray=refract(-eyeView,normal,1./1.336);
-        float path=max(0.,uCorneaDepth-(radius-cap))/max(.16,-ray.z);
-        vec2 q=(surface+path*ray.xy)/uEyeShape.x+vec2(.036*signZ,0.)-uGaze;
-        float rr=length(q);
-        float angle=atan(q.y,q.x)+.032*sin(rr*13.+q.x*6.)+.012*sin(rr*36.+q.y*5.);
-        float strands=sin(angle*83.+rr*4.)+.7*sin(angle*127.-rr*10.)+.53*sin(angle*186.+4.*rr);
-        // Use distance from the elliptical pupil for the amber collarette.
-        // The outer iris and limbus remain circular as the pupil dilates.
-        float pupilHeight=.566+.33*(uPupilWidth-.501);
-        float pupilD=pow(abs(q.x/uPupilWidth),1.78)+pow(abs((q.y+.031)/pupilHeight),2.12);
-        float collarette=exp(-pow(abs((sqrt(pupilD)-1.115-.032*strands)/.165),2.));
-        vec3 honey=mix(uEyeColor*vec3(1.06,.88,.68),vec3(.40,.37,.18),.44);
-        vec3 gold=mix(uEyeColor*vec3(1.04,.99,.96),uEyeColor*vec3(.66,.82,.70),smoothstep(.48,.84,rr));
-        vec3 colour=mix(gold,honey,.75*collarette);
-        colour*=.74+.086*strands+.31*fibres+.061*sin(angle*24.+rr*7.);
-        vec3 limbus=mix(vec3(.014,.017,.009),uEyeColor*.145,.46);
-        colour=mix(colour,limbus,smoothstep(.748,.984,rr));
-        float shade=smoothstep(.032,.624,top-y);
-        colour*=1.-.422*smoothstep(-.48,.57,q.y);
-        vec2 arcPoint=q+vec2(.102,.018);
-        float arcLight=exp(-79.*pow(abs(length(arcPoint)-.677),2.))*smoothstep(.17,.7,-q.y-.24*q.x);
-        colour+=vec3(.037,.046,.025)*arcLight;
-        irisDiffuse=mix(vec3(.011,.015,.009),colour,smoothstep(.88,1.11,pupilD));
-        irisDiffuse*=.38+.62*shade;
-        // The window reflects at the outer surface. It has its own motion
-        // as the viewer moves, independent of the submerged iris.
-        vec3 incidentHead = normalize(uSunDir * uHeadBasis);
-        vec3 source = normalize(mix(vec3(.98,.33,.27),incidentHead,.21));
-        vec3 lamp=vec3(source.z*ca-source.x*sa,source.y,source.x*ca+source.z*sa);
-        vec2 halfDir=normalize(lamp+eyeView).xy;
-        // The tall window spans both optical axes. Blend in the
-        // broad second pane to retain a highlight in the foreshortened eye.
-        vec2 windowCenter=vec2(.279,.273)+.36*viewHead.zy;
-        vec2 g=surface/uEyeShape.x-mix(windowCenter,1.65*halfDir,.28);
-        g.x+=.16*g.y;
-        float film=exp(-dot(g,g)*6.);
-        float sky=smoothstep(.04,.52,q.y+.21*q.x*q.x);
-        float fresnel=pow(1.-clamp(dot(eyeView,normal),0.,1.),4.);
-        corneaSpecular+=vec3(.076,.093,.101)*(film+.50*sky+.52*fresnel)*shade;
-        // A soft reflection of the curtain over the top of the wet
-        // cornea, divided by the window bars and clipped at the eyelid.
-        vec3 reflected=reflect(-eyeView,normal);
-        float transom=exp(-pow(abs((reflected.y-.32)/.24),2.));
-        float curtain=.66+.34*smoothstep(.014,.099,abs(sin(6.7*reflected.x+.3)));
-        corneaSpecular+=vec3(.035,.043,.046)*transom*curtain*shade;
-        float pane=length(g*vec2(1.16,.85));
-        float window=1.-smoothstep(.032,.093,pane);
-        float paired=1.-smoothstep(.013,.043,length(g-vec2(-.118,.041)));
-        corneaSpecular+=vec3(.95,1.01,1.02)*(.68+.32*smoothstep(.002,.017,abs(g.y-.017)))*
-          (window+.37*paired)*smoothstep(0.,.21,top-y);
-        float wet=exp(-pow(abs((y-bottom-.062)/.038),2.))*exp(-4.*pow(abs(q.x+.17),2.));
-        corneaSpecular+=vec3(.118,.114,.109)*wet*(1.-close);
-        irisDiffuse=mix(irisDiffuse,vec3(.009,.008,.006),mix(.76,.83,smoothstep(-.15,.52,y))*smoothstep(-.184,.025,border));
       }
       irisVisible = openness;
     }
@@ -458,6 +376,7 @@ void main() {
     vec3 fine=vec3(texture(uNap,vBindPos*72.).r,texture(uNap,vBindPos.zxy*91.).r,texture(uNap,vBindPos.yzx*88.).r)-.5;
     n=normalize(n+fine*.19*padSkin);
     rose*=1.+.066*fine.x;
+    if(uUseCustomCoat<.5) albedo=mix(albedo,vec3(.82,.84,.86),sole);
     albedo=mix(albedo*(1.-.26*sole*(1.-center)),rose,padSkin);
   } else if (vBindPos.y<.008) {
     // Imported pets use their original flat sole maps.
@@ -548,9 +467,6 @@ void main() {
 `
 
 const FUR_VS = `
-${APERTURE}
-uniform float uBlink;
-uniform vec3 uEyeL, uEyeShape;
 // Per-vertex tapered ribbon: position.x = side (-1..1), position.y = t (0..1)
 // xyz = rest vertex, w = barycentric coordinate of this hair root
 attribute vec4 aTriA, aTriB, aTriC;
@@ -601,6 +517,7 @@ void main() {
   mat3 skinR = mat3(a + b + c);
   vec3 p = (a * vec4(relaxedMuzzle(aTriA.xyz), 1.0) + b * vec4(relaxedMuzzle(aTriB.xyz), 1.0) + c * vec4(relaxedMuzzle(aTriC.xyz), 1.0)).xyz;
   vec3 bindPos = aTriA.xyz * aTriA.w + aTriB.xyz * aTriB.w + aTriC.xyz * aTriC.w;
+  p+=skinR*(slideLid(bindPos,aLid)-bindPos);
   vec3 n = normalize(skinR * aRootNorm);
   vec3 flow = normalize(skinR * aRootFlow);
 
@@ -618,14 +535,6 @@ void main() {
 
   float eyelash = 1.;
   if(uDango>.5 && bindPos.y<.009 && aFurParam.w>.17) eyelash=0.;
-  if (uDango>.5 && bindPos.x>uEyeL.x-.021) {
-    vec2 e=(vec2(abs(bindPos.z),bindPos.y)-uEyeL.zy)/uEyeShape.xy;
-    if(dot(e,e)<4.85){
-      float close=smoothstep(0.,.91,max(uBlink,uHappySquint));
-      float gap=aperture(e,close,uHappySquint,uEyeShape.z).z;
-      eyelash=smoothstep(mix(-.012,.022,close),mix(.16,.27,close),gap);
-    }
-  }
   if(uDango>.5 && bindPos.x>.217 && abs(bindPos.z)<.0013 && abs(bindPos.y-uNoseY+.008)<.005) eyelash=0.;
   if ((uDango<.5 && aFurParam.w > .18) || aFurParam.y > .22) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -653,7 +562,12 @@ void main() {
   // grain and the local variation turn with the skin.
   vec3 waves = sin(bindPos * 722.0 + sin(bindPos.zxy * 269.0) * 1.8);
   vec3 scatter = (aSeed.yzw - 0.5) * (0.25 + 0.14 * guard);
-  flow += skinR * (0.134 * waves + scatter);
+  // Nearby fibres comb into the same fine fascicle. The tips split
+  // gently with independent noise, without shifting their anchors.
+  // Warp the clump centres so projected rows cannot form a regular lattice.
+  vec3 clusters = bindPos * 748. + .65 * waves;
+  vec3 clump = (floor(clusters+.5)-clusters)*.22;
+  flow += skinR * (.104*waves+.67*scatter+clump*uDango);
   flow -= n * dot(flow, n);
   flow /= max(length(flow), 0.001);
 
@@ -705,7 +619,8 @@ void main() {
   float baseW = (0.000095 + 0.000079 * aSeed.z + camDist * 0.000093) *
     uDensityWidth * (0.94 + 0.12 * guard);
   baseW*=(1.-.39*feather)*(1.+.24*plush);
-  float taper = 1.0 - 0.27 * t - 0.70 * t * t;
+  baseW*=1.-.19*uDango-.092*velvet;
+  float taper = 1.0 - 0.39 * t - 0.59 * t * t;
   // Include the subpixel footprint so fine tips still rasterize between
   // sample centres. The fragment stage integrates their true coverage.
   float depth = -(viewMatrix * vec4(worldPos, 1.0)).z;
@@ -716,7 +631,8 @@ void main() {
 
   gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
 
-  vTabby = aTabby;
+  vLiner = aLid.z;
+  vPalpebra = abs(aLid.w);
   vRootUv = aRootUv;
   vRootAnatUv = aRootAnatUv;
   vBindPos = bindPos;
@@ -850,6 +766,7 @@ export class PetFurSystem {
 
   private brushPosArr: THREE.Vector4[]
   private brushDirArr: THREE.Vector3[]
+  private optics?: CatEyes
   private headCenter = new THREE.Vector3()
   private worldBasis = new THREE.Matrix3()
   private posedHead = new THREE.Vector3()
@@ -866,8 +783,8 @@ export class PetFurSystem {
       window.matchMedia?.('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 540
     )
     if (isMobileLike) {
-      this.totalAllocatedStrands = 76000
-      this.strandCount = 58000
+      this.totalAllocatedStrands = 96000
+      this.strandCount = 72000
     }
     this.dummyTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
     this.dummyTex.needsUpdate = true
@@ -922,7 +839,8 @@ export class PetFurSystem {
       uEyeR: { value: new THREE.Vector3(...surface.face.eyeR) },
       uEyeShape: { value: new THREE.Vector3(...surface.face.eyeShapeL) },
       uCatEye: { value: surface.isCurledBackTail ? 0 : 1 },
-      uFollicles: { value: new Float32Array(surface.face.follicles?.flat() ?? Array(36).fill(0)) },
+      uFollicles: { value: new Float32Array(surface.face.follicles?.flat() ?? Array(48).fill(0)) },
+      uGlobe:{value:surface.face.globeRadius??.0176},
       uCorneaDepth: { value: surface.face.corneaDepth ?? 0 },
       uOrbitAngle: { value: surface.face.orbitAngle ?? 0 },
       uGaze: { value: new THREE.Vector2() },
@@ -954,7 +872,12 @@ export class PetFurSystem {
       fragmentShader: UNDERCOAT_FS,
       uniforms: shared
     })
-    surface.geometry.setAttribute('aFurFlow', new THREE.BufferAttribute(surface.furFlows, 3))
+    if(surface.eyes){
+      this.optics=new CatEyes(surface,shared)
+      this.group.add(this.optics)
+    } else {
+      surface.geometry.setAttribute('aFurFlow',new THREE.BufferAttribute(surface.furFlows,3))
+    }
     this.undercoatMesh = new THREE.Mesh(surface.geometry, this.undercoatMat)
     this.undercoatMesh.frustumCulled = false
     this.group.add(this.undercoatMesh)
@@ -1012,7 +935,10 @@ export class PetFurSystem {
       const height = (positions[3*i0+1] + positions[3*i1+1] + positions[3*i2+1]) / 3
       const toeDensity = surface.rig.modelKey === 'dango'
         ? 1 + 9.4 * (1 - THREE.MathUtils.smoothstep(height, .006, .015)) : 1
-      const weight = toeDensity * (avgFurLen > 0.7 ? 1.15 : 1.0) * bellyBoost * (furParams[i0*4+3] < -.075 ? 2.8 : 1)
+      // More, finer roots on the cheeks, orbital roll and ear fringe.
+      const portrait=surface.eyes && height>.199 && positions[3*i0]>.132
+        ? (Math.abs(surface.lids![i0*4+3])>.018 ? 6.5 : height>.287 ? 2.1 : 1.8) : 1
+      const weight = portrait * toeDensity * (avgFurLen > 0.7 ? 1.15 : 1.0) * bellyBoost * (furParams[i0*4+3] < -.075 ? 2.8 : 1)
       totalArea += area * weight
       cdf[t] = totalArea
     }
@@ -1020,8 +946,8 @@ export class PetFurSystem {
     const N = this.totalAllocatedStrands
     const corners = Array.from({ length: 3 }, () => new Float32Array(N * 4))
     const influences = Array.from({ length: 3 }, () => new Float32Array(N * 4))
-    const pigment = surface.geometry.getAttribute("aTabby")?.array
-    const roots = new Float32Array(N * 3)
+    const lids=surface.lids
+    const roots = new Float32Array(N * 4)
     const aRootNorm = new Float32Array(N * 3)
     const aRootFlow = new Float32Array(N * 3)
     const aRootUv = new Float32Array(N * 2)
@@ -1061,9 +987,7 @@ export class PetFurSystem {
 
       const p3 = s * 3
       const p4 = s * 4
-      if (pigment) for (let k=0;k<3;k++) {
-        roots[p3+k] = pigment[3*i0+k]*w0 + pigment[3*i1+k]*w1 + pigment[3*i2+k]*w2
-      }
+      if(lids) for(let k=0;k<4;k++) roots[p4+k]=lids[i0*4+k]*w0+lids[i1*4+k]*w1+lids[i2*4+k]*w2
       writeCorner(0, p4, i0, w0)
       writeCorner(1, p4, i1, w1)
       writeCorner(2, p4, i2, w2)
@@ -1084,6 +1008,10 @@ export class PetFurSystem {
       aRootUv[s * 2]     = uvs[i0 * 2] * w0 + uvs[i1 * 2] * w1 + uvs[i2 * 2] * w2
       aRootUv[s * 2 + 1] = uvs[i0 * 2 + 1] * w0 + uvs[i1 * 2 + 1] * w1 + uvs[i2 * 2 + 1] * w2
 
+      if(surface.cornerUV){
+        const uv=surface.cornerUV, off=lo*6
+        for(let c=0;c<2;c++) aRootUv[2*s+c]=uv[off+c]*w0+uv[off+c+2]*w1+uv[off+c+4]*w2
+      }
       // Anatomical cylindrical Photo-to-3D UV with seamless V wrap!
       aRootAnatUv[s * 2] = anatUvs[i0 * 2] * w0 + anatUvs[i1 * 2] * w1 + anatUvs[i2 * 2] * w2
       const v0 = anatUvs[i0 * 2 + 1], v1 = anatUvs[i1 * 2 + 1], v2 = anatUvs[i2 * 2 + 1]
@@ -1109,7 +1037,7 @@ export class PetFurSystem {
       ribbonGeo.setAttribute('aTri' + suffix, new THREE.InstancedBufferAttribute(corners[i], 4))
       ribbonGeo.setAttribute('aBones' + suffix, new THREE.InstancedBufferAttribute(influences[i], 4))
     }
-    if (pigment) ribbonGeo.setAttribute('aTabby',new THREE.InstancedBufferAttribute(roots,3))
+    if (lids) ribbonGeo.setAttribute('aLid',new THREE.InstancedBufferAttribute(roots,4))
     ribbonGeo.setAttribute('aRootNorm', new THREE.InstancedBufferAttribute(aRootNorm, 3))
     ribbonGeo.setAttribute('aRootFlow', new THREE.InstancedBufferAttribute(aRootFlow, 3))
     ribbonGeo.setAttribute('aRootUv', new THREE.InstancedBufferAttribute(aRootUv, 2))
@@ -1206,15 +1134,22 @@ export class PetFurSystem {
     // keep the reflected window fixed in the room.
     const fixation=Math.tanh(3.4*Math.sin(_time*1.29+.56*Math.sin(_time*.84)))
     u.uGaze.value.set(.046*fixation,.023*Math.sin(_time*.96)).multiplyScalar(1-happySquint)
+    this.optics?.pose(boneMatrices[4],u.uGaze.value)
+    const sun=u.uSunColor.value
+    const daylight=THREE.MathUtils.smoothstep((sun.r+sun.g+sun.b)/3,.66,1.28)
     const restingPupil = u.uChestnut.value ? 0.263 : 0.41
-    u.uPupilWidth.value = u.uDango.value ? Math.min(.65,.501 + .149 * happySquint + .028 * dance) : restingPupil + (0.69 - restingPupil) * dance
-    u.uBlink.value = blink
+    // Indoor dilation fades away in strong direct light.
+    const aperture=(.402-.245*daylight)*(1.18-.18*THREE.MathUtils.smoothstep(daylight,.36,1))
+    u.uPupilWidth.value = u.uDango.value ? Math.min(.65,aperture+.179*happySquint+.055*dance)
+      : restingPupil + (0.69 - restingPupil) * dance
+    u.uBlink.value = u.uDango.value ? blink+(1-blink)*(.08+.24*daylight) : blink
     u.uHappySquint.value = happySquint
     const mats = u.uBoneMatrices.value as THREE.Matrix4[]
     for (let i = 0; i < BONE_COUNT; i++) mats[i].copy(boneMatrices[i])
   }
 
   dispose() {
+    if(this.optics){this.group.remove(this.optics); this.optics.release(); this.optics=undefined}
     if (this.undercoatMesh) {
       this.group.remove(this.undercoatMesh)
       this.undercoatMesh.geometry.dispose()

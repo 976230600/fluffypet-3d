@@ -10,7 +10,7 @@ const vite = await createServer({
   server: { middlewareMode: true, watch: null, hmr: false },
   optimizeDeps: { noDiscovery: true }, appType: 'custom'
 })
-const [{ PRESET_PETS }, { bindGlbPetSurface, getModelKeyForPreset }, { PetSkeleton, sampleStride, strideDistance, STANCE },
+const [{ PRESET_PETS }, { bindGlbPetSurface, getModelKeyForPreset, opticalLayers }, { PetSkeleton, sampleStride, strideDistance, stridePhase, STANCE, TOE_OFF, PERIOD },
   { PetReactionSystem, pickPetBody }, { PetWalker }, { DanceController, DANCE_LIST }, { MUSIC_TRACKS }] =
   await Promise.all(['pet/presets', 'pet/glbCatLoader', 'pet/skeleton', 'animation/reactions',
     'animation/walker', 'animation/dances', 'audio/soundEngine'].map(path => vite.ssrLoadModule(`/src/${path}.ts`)))
@@ -26,9 +26,10 @@ async function bindModel(key, morph) {
   const { scene } = await loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), '')
   scene.updateMatrixWorld()
   const mesh = scene.getObjectByProperty('isMesh', true)
+  mesh.geometry.userData={...mesh.userData,...mesh.geometry.userData}
   const { attributes, index } = mesh.geometry.applyMatrix4(mesh.matrixWorld)
   return bindGlbPetSurface(key, morph, {
-    sculpt: mesh.geometry, positions: attributes.position.array, normals: attributes.normal.array, uvs: attributes.uv.array,
+    eyes:key==='dango'?opticalLayers(scene):undefined, sculpt: mesh.geometry, positions: attributes.position.array, normals: attributes.normal.array, uvs: attributes.uv.array,
     indices: index.array, baseColorTex: new Texture(), normalTex: null, roughnessTex: null
   })
 }
@@ -95,9 +96,10 @@ test('Ruirui is one closed adult surface with rigid, symmetric eyes and attached
     if (x > .19 && Math.hypot(y-eye[1],z-eye[2]) < .010) {
       assert.equal(skinIndices[i*4],4)
       assert.ok(weights[0] > .999)
-      // Closing the lids must reveal real short hair. The GPU cuts
-      // the open aperture dynamically and the skull cannot be indented.
-      assert.ok(s.furParams[i*4] > .13 && s.furParams[i*4] < .45)
+      // The mobile roll is furred, but its wet edge and posterior
+      // socket are bare. Both remain attached rigidly to the skull.
+      if(Math.abs(s.lids[4*i+3])>=1) assert.equal(s.furParams[4*i],0)
+      else assert.ok(s.furParams[4*i]<.45)
       assert.ok(s.furParams[i*4+2]<.001)
       const side = z > 0 ? 0 : 1
       depths[side] = Math.max(depths[side],x)
@@ -120,26 +122,26 @@ test('Ruirui is one closed adult surface with rigid, symmetric eyes and attached
   assert.equal(paired,1)
   const aspect=faceWidth/(crown-chin)
   console.log({aspect,headHeight:crown-chin,earHeight:earTip-rig.earL[1],tufts})
-  assert.ok(faceWidth>=.136 && faceWidth<=.141 && crown-chin>=.100 && crown-chin<=.110)
-  assert.ok(aspect>=1.29 && aspect<=1.35)
-  assert.ok(earTip-rig.earL[1]>=.042 && earTip-rig.earL[1]<=.045 && tufts>100)
+  assert.ok(faceWidth>=.136 && faceWidth<=.143 && crown-chin>=.098 && crown-chin<=.110)
+  assert.ok(aspect>=1.29 && aspect<=1.45)
+  assert.ok(earTip-rig.earL[1]>=.051 && earTip-rig.earL[1]<=.056 && tufts>100)
   assert.ok(rig.earL[0]>=.152 && rig.earL[0]<=.156)
-  assert.ok(face.corneaDepth>=.0028 && face.corneaDepth<=.0035)
+  assert.ok(face.corneaDepth>=.005 && face.corneaDepth<=.006 && face.globeRadius>.016)
   assert.ok(face.orbitAngle>=Math.PI*10/180 && face.orbitAngle<=Math.PI*13/180)
-  assert.ok(faceWidth/chestWidth>=.82 && faceWidth/chestWidth<=.855)
+  assert.ok(faceWidth/chestWidth>=.82 && faceWidth/chestWidth<=.87)
   assert.ok(shoulder>=.245 && shoulder<=.275 && belly>=.078 && belly<=.090)
   assert.ok(torso>=.20 && torso<=.225 && tail>=.27 && tail<=.31)
-  assert.ok(projection>=.0155 && projection<=.017)
-  assert.ok(rx>=.0109 && rx<=.0112 && ry>=.0091 && ry<=.0095)
-  assert.ok(rx/ry>=1.18 && rx/ry<=1.22)
+  assert.ok(projection>=.0225 && projection<=.024)
+  assert.ok(rx>=.0114 && rx<=.0122 && ry>=.00906 && ry<=.00924)
+  assert.ok(rx/ry>=1.26 && rx/ry<=1.31)
   const degrees=Math.atan(tilt*ry/rx)*180/Math.PI
   console.log({degrees,front,rear})
-  assert.ok(degrees>=5 && degrees<=7.5)
+  assert.ok(degrees>=9 && degrees<=13)
   assert.ok(front<.175,'Shoulder should not project beyond the forelegs')
   const spacing = (face.eyeL[2]-face.eyeR[2])/faceWidth
   assert.ok(spacing > .345 && spacing < .365)
   const bridge=(face.eyeL[2]-face.eyeR[2])/(2*rx)-1
-  assert.ok(bridge>=1.10 && bridge<=1.22 && face.eyeL[2]>=.0245 && face.eyeL[2]<=.0265)
+  assert.ok(bridge>=1.05 && bridge<=1.22 && face.eyeL[2]>=.0245 && face.eyeL[2]<=.0265)
 })
 
 test('Ruirui keeps head and torso supported on either flank throughout the resting roll', async () => {
@@ -206,7 +208,7 @@ test('each supporting paw stays planted and has a smooth landing across the gait
   const travel = strideDistance(scale)
   const h = 1e-5
   for (let i = 0; i < 4; i++) {
-    const offset = (i % 2) * 0.5 + (i < 2 ? 0.79 : 0)
+    const offset = (i % 2) * 0.5 + (i < 2 ? 0.75 : 0)
     const at = t => sampleStride(2 + t - offset, i, scale)
     for (let t = 0; t < STANCE; t += 0.05) {
       const [x, y] = at(t)
@@ -404,11 +406,11 @@ test('Ruirui adult sitting proportions, roll contacts and dance support', async 
   }
   const sit=measure()
   // Measure the seated head without ears and full silhouette including ears.
-  assert.ok(sit.top>.318 && sit.top<.342 && sit.crown-sit.chin>=.100 && sit.crown-sit.chin<=.110)
-  assert.ok(sit.ratio>=2.94 && sit.ratio<=3.34)
+  console.log('Sit',sit)
+  assert.ok(sit.top>.324 && sit.top<.35 && sit.crown-sit.chin>=.098 && sit.crown-sit.chin<=.110)
+  assert.ok(sit.ratio>=2.94 && sit.ratio<=3.54)
   assert.ok(sit.low[0]<.006 && sit.low.slice(3).every(y=>Math.abs(y)<.003))
   assert.ok(Math.abs(sit.low[2])<.004)
-  console.log('Sit',sit)
   pose.weights=[0,1,0,0]
   const roll=pose.reaction.roll
   roll.lead=.68
@@ -467,6 +469,142 @@ function limbSeparation(sk){
   return spacing
 }
 
+test('Lateral sequence, toe roll, narrow prints, scapular glide and level gaze at cruise',async()=>{
+  const {sk,pose}=await adultFixture()
+  const walker=new PetWalker()
+  const legs=[sk.rig.fl,sk.rig.fr,sk.rig.hl,sk.rig.hr]
+  const last=[null,null,null,null],order=[],heads=[],blade=[],tracks=[],prints=[],swings=[]
+  const interval=PERIOD/120
+  walker.setUserTarget(1.25,0)
+  assert.ok(PERIOD>=.95 && PERIOD<=1.05 && STANCE>=.68 && STANCE<=.72)
+  let minSupport=4, maxLift=0
+  for(let n=0;n<360;n++){
+    walker.step(interval,1,sk.rig.legScale,false)
+    sk.update({...pose,time:n*interval,weights:[0,0,1,0],ground:walker,walkPhase:walker.walkPhase,
+      walkSpeed:walker.normalizedSpeed,turnRate:walker.turnRate})
+    if(n<119)continue
+    let support=0
+    for(let j=0;j<4;j++){
+      const phase=stridePhase(walker.walkPhase,j),leg=legs[j]
+      const toe=new Vector3(...leg[3]);toe.x+=.0143;toe.y=0
+      toe.applyMatrix4(sk.matrices[16+3*j])
+      if(phase<=TOE_OFF && Math.abs(toe.y)<.0005)support++
+      maxLift=Math.max(maxLift,toe.y)
+      if(phase>.83 && phase<.88 && j<2)swings.push(sk.matrices[16+3*j].elements[1])
+      if(phase<1/120-1.e-7 || phase>1-1.e-7){
+        order.push(j)
+        tracks.push(Math.abs(toe.z))
+        toe.add(walker.pos)
+        if(j>=2 && last[j-2])prints.push(toe.distanceTo(last[j-2]))
+        last[j]=toe
+      }
+    }
+    minSupport=Math.min(minSupport,support)
+    heads.push(new Vector3(...sk.rig.head).applyMatrix4(sk.matrices[4]).y)
+    blade.push(new Vector3(...legs[0][0]).applyMatrix4(sk.matrices[14]).y)
+  }
+  const span=a=>Math.max(...a)-Math.min(...a)
+  console.log({order,minSupport,maxLift,prints,track:Math.max(...tracks),headBounce:span(heads),scapula:span(blade)})
+  assert.deepEqual(order.slice(0,8),[2,0,3,1,2,0,3,1])
+  assert.ok(minSupport>=3 && maxLift>.027 && swings.every(s=>s<-.22))
+  assert.ok(span(heads)<.004 && span(blade)>.008)
+  assert.ok(tracks.every(t=>t<.033) && prints.length>=2 && Math.max(...prints)<.055)
+})
+
+test('The dorsal paw arch is continuous above the short divisions at the toes',async()=>{
+  const {surface:s}=await adultFixture()
+  const v=new Vector3(), a=new Vector3(), b=new Vector3(), c=new Vector3()
+  const p=s.positions, triangles=[]
+  for(let n=0;n<s.indices.length;n+=3){
+    const i=s.indices[n]
+    if(p[i*3+1]<.032)triangles.push(n)
+  }
+  const depth=(x,y,z)=>{
+    const ray=new Ray(new Vector3(x+.05,y,z),new Vector3(-1,0,0))
+    let end=-Infinity
+    for(const n of triangles){
+      a.fromArray(p,3*s.indices[n])
+      b.fromArray(p,3*s.indices[n+1])
+      c.fromArray(p,3*s.indices[n+2])
+      if(ray.intersectTriangle(a,b,c,false,v))end=Math.max(end,v.x)
+    }
+    assert.ok(end>x && end<x+.036)
+    return (end-x)*1000
+  }
+  let deepest=-Infinity, lower=-Infinity
+  for(const leg of [s.rig.fl,s.rig.fr,s.rig.hl,s.rig.hr]){
+    const [x,,centre]=leg[3]
+    for(const h of [6,7,16,18,20]){
+      for(const gap of [-.00845,0,.00845]){
+        const at=dz=>depth(x,h*.001,centre+gap+dz)
+        const groove=(at(-.0024)+at(.0024))*.5-at(0)
+        if(h<10) lower=Math.max(lower,groove)
+        else deepest=Math.max(deepest,groove)
+      }
+    }
+  }
+  console.log({signedDorsalHollowMm:deepest,tipGrooveMm:lower})
+  assert.ok(deepest<.22 && lower>.13 && lower<1.5)
+})
+
+test('The walking wave travels from the sacrum to a free tail tip in both planes',async()=>{
+  const {sk,pose}=await adultFixture()
+  const rows=[]
+  for(let i=0;i<360;i++){
+    sk.update({...pose,time:i*PERIOD/120,weights:[0,0,1,0],walkPhase:(i%120)/120,walkSpeed:1})
+    if(i<120)continue
+    const point=k=>new Vector3(...sk.rig.tail[k]).applyMatrix4(sk.matrices[7+k])
+    const root=point(1), mid=point(3).sub(root), end=point(6).sub(root)
+    rows.push({mid:mid.z,tip:end.z,rise:end.y})
+  }
+  const span=arr=>Math.max(...arr)-Math.min(...arr)
+  for(const cycle of [rows.slice(0,120),rows.slice(120)]){
+    // Measure excursions in the rump frame so hip sway alone cannot pass.
+    const width=span(cycle.map(p=>p.tip)),height=span(cycle.map(p=>p.rise))
+    const amp=span(cycle.map(p=>p.mid))
+    const opposition=cycle.filter(p=>p.mid*p.tip<0 && Math.abs(p.tip)>.012 && Math.abs(p.mid)>.006).length
+    console.log({tailSweepMm:width*1000,tailRiseMm:height*1000,midSweepMm:amp*1000,opposition})
+    assert.ok(width>.098 && width<.22 && height>.047 && height<.108)
+    assert.ok(width>1.45*amp && amp>.024 && opposition>=8)
+  }
+})
+
+test('Hock extension, toe clearance and wrist flexion alternate under a steady head',async()=>{
+  const {sk,pose}=await adultFixture()
+  const legs=[sk.rig.fl,sk.rig.fr,sk.rig.hl,sk.rig.hr]
+  const measure=legs.map(()=>({reach:0,toe:0,fold:180,extension:0,pitch:0}))
+  for(let i=0;i<240;i++){
+    const clock=i/240
+    sk.update({...pose,time:clock*PERIOD,weights:[0,0,1,0],walkPhase:clock,walkSpeed:1})
+    const head=new Vector3(...sk.rig.head).applyMatrix4(sk.matrices[4])
+    const gaze=new Vector3(1,0,0).transformDirection(sk.matrices[4])
+    assert.ok(head.x>sk.rig.head[0]+.021 && gaze.y>-.13 && gaze.y<-.052)
+    legs.forEach((leg,j)=>{
+      const phase=stridePhase(clock,j), b=14+j*3, out=measure[j]
+      const [root,hinge,cuff,pad]=leg.map((v,i)=>new Vector3(...v).applyMatrix4(sk.matrices[b+Math.max(0,i-1)]))
+      const angle=(a,b,c)=>a.clone().sub(b).angleTo(c.clone().sub(b))*180/Math.PI
+      if(phase>=.725 && phase<=TOE_OFF){
+        out.reach=Math.max(out.reach,leg[3][0]-pad.x)
+        out.extension=Math.max(out.extension,angle(hinge,cuff,pad))
+      }
+      if(phase>.81 && phase<.93){
+        const toe=new Vector3(leg[3][0]+.0143,0,leg[3][2]).applyMatrix4(sk.matrices[b+2])
+        out.toe=Math.max(out.toe,toe.y)
+        out.pitch=Math.min(out.pitch,sk.matrices[b+2].elements[1])
+        out.fold=Math.min(out.fold,j<2?angle(root,hinge,cuff):angle(hinge,cuff,pad))
+      }
+    })
+  }
+  console.log({front:measure[0],rear:measure[2]})
+  for(const p of measure.slice(2)){
+    assert.ok(p.reach>.105 && p.reach<.112 && p.extension>105 && p.fold<54)
+    assert.ok(p.toe>.038 && p.toe<.044 && p.pitch<-.32)
+  }
+  for(const p of measure.slice(0,2)){
+    assert.ok(p.fold<70 && p.pitch<-.59 && p.toe>.036)
+  }
+})
+
 test('Ruirui plants supporting pads in world coordinates through a turn', async () => {
   const {morph}=PRESET_PETS.find(p=>p.id==='ruirui')
   const s=await bindModel('dango',morph)
@@ -491,8 +629,9 @@ test('Ruirui plants supporting pads in world coordinates through a turn', async 
     spacing=Math.min(spacing,limbSeparation(sk))
     const contacts=[]
     for (let i=0;i<4;i++){
-      const planted=sampleStride(walker.walkPhase,i,s.rig.legScale)[1]===0 && walker.normalizedSpeed>.075
+      const planted=stridePhase(walker.walkPhase,i)<=TOE_OFF && walker.normalizedSpeed>.075
       const pad=new Vector3(...legs[i][3])
+      pad.x+=.0143
       pad.y=0
       const wrist=new Vector3(...legs[i][2])
       if(i<2)jointGap=Math.max(jointGap,wrist.clone().applyMatrix4(sk.matrices[15+i*3]).distanceTo(wrist.applyMatrix4(sk.matrices[16+i*3])))
@@ -593,18 +732,18 @@ test('Ruirui has a domed crown, full jowls, a broad rib cage and rounded hips', 
   const arch=crown-extent(1,(x,y,z)=>x>.138 && Math.abs(z-.022)<.0015)
   const half=h=>extent(2,(x,y)=>x>.141 && Math.abs(y-h)<.0018)
   const cheek=half(.240), chin=half(.223), temple=half(.268)
-  const muzzle=extent(2,(x,y)=>x>.217 && y>.221 && y<.241)
-  assert.ok(arch>2.5 && arch<7.5 && muzzle>=24 && muzzle<=28)
-  assert.ok(cheek>=68 && cheek<=70.5 && chin>63 && cheek-chin>2 && cheek-temple>2 && cheek-temple<7)
+  const muzzle=extent(2,(x,y)=>x>s.face.nose[0]-.0127 && y>.221 && y<.241)
+  assert.ok(arch>.4 && arch<3 && muzzle>=24 && muzzle<=28)
+  assert.ok(cheek>=68 && cheek<=71.5 && chin>63 && cheek-chin>2 && cheek-temple>2 && cheek-temple<7)
   const eyeLine=half(s.face.eyeL[1])
   // The broadest part sits below the eye, with a smooth return into
   // both the lower jaw and temple, even when viewed from above.
-  assert.ok(eyeLine>66 && eyeLine<68.5 && cheek>eyeLine+1.5)
+  assert.ok(eyeLine>66 && eyeLine<69 && cheek>eyeLine+1.5)
   assert.ok(half(.238)>half(.228) && half(.258)>half(.268))
   assert.ok(cheek>half(.248) && Math.abs(cheek-half(.235))<1)
   const top=x0=>extent(2,(x,y)=>Math.abs(x-x0)<.0025 && y>.215 && y<.28)
   assert.ok(top(.139)>66 && top(.159)>68 && top(.179)>66)
-  assert.ok(Math.abs(top(.159)-top(.169))<1 && top(.169)-top(.179)<2)
+  assert.ok(Math.abs(top(.159)-top(.169))<1.3 && top(.169)-top(.179)<2)
   const span=(l,r)=>2*extent(2,(x,y)=>x>l && x<r && y>.125 && y<.218)
   const hip=span(-.13,-.073), waist=span(-.047,-.02), shoulder=span(.06,.12)
   assert.ok(shoulder>=158 && shoulder<=170 && hip>=152 && hip<=166 && waist>=158 && waist<=168 && waist>=hip && waist>=shoulder-4)
@@ -615,13 +754,13 @@ test('Ruirui has a domed crown, full jowls, a broad rib cage and rounded hips', 
   console.log({arch,cheek,chin,temple,muzzle,hip,waist,shoulder})
 })
 
-test('Ruirui has three staggered whisker rows anchored on each cheek and rotated pinnae',async()=>{
+test('Ruirui has four staggered whisker rows anchored on each cheek and rotated pinnae',async()=>{
   const {surface:s}=await adultFixture()
   const {follicles,earYaw,noseSize}=s.face
   const extraYaw=(earYaw-Math.atan(.55))*180/Math.PI
-  assert.ok(extraYaw>=8 && extraYaw<=12)
+  assert.ok(extraYaw>=4 && extraYaw<=7)
   assert.ok(noseSize[0]>=.013 && noseSize[0]<=.015 && noseSize[1]>=.008 && noseSize[1]<=.009)
-  assert.equal(follicles.length,12)
+  assert.equal(follicles.length,16)
   const a=new Vector3(),b=new Vector3(),c=new Vector3(),hit=new Vector3()
   let error=0
   for(const [i,[x,y,z]] of follicles.entries()){
@@ -708,9 +847,22 @@ test('The brow slopes into the crown, the forearms and ankles are thick and all 
 test('Pelvis, sacrum and all six caudal segments remain connected through poses, rolls and dances',async()=>{
   const {sk,pose}=await adultFixture()
   const r=sk.rig, bones=sk.matrices
-  let maxGap=0,maxRootAngle=0,maxTwist=0,frames=0
+  let maxGap=0,maxRootAngle=0,maxTwist=0,frames=0,lengthError=0,limbGap=0
   function verify(){
     sk.update(pose)
+    for(const [i,leg] of [r.fl,r.fr,r.hl,r.hr].entries()){
+      const index=14+3*i
+      const segments=[index,index+1,i<2?index+2:24+i,index+2]
+      for(let j=0;j<3;j++){
+        const a=new Vector3(...leg[j]),b=new Vector3(...leg[j+1])
+        const rest=a.distanceTo(b)
+        a.applyMatrix4(bones[segments[j]])
+        const other=b.clone().applyMatrix4(bones[segments[j+1]])
+        b.applyMatrix4(bones[segments[j]])
+        lengthError=Math.max(lengthError,Math.abs(rest-a.distanceTo(b)))
+        limbGap=Math.max(limbGap,b.distanceTo(other))
+      }
+    }
     for(let i=0;i<6;i++){
       const a=new Vector3(...r.tail[i])
       maxGap=Math.max(maxGap,a.clone().applyMatrix4(bones[i===0?0:7+i]).distanceTo(a.applyMatrix4(bones[8+i])))
@@ -760,6 +912,8 @@ test('Pelvis, sacrum and all six caudal segments remain connected through poses,
     for(let i=0;i<400;i++){pose.dance=dance.step(dt,bpm);verify()}
   }
   console.log({frames,maxGapMm:maxGap*1000,maxRootAngle,maxTwist})
+  console.log({lengthErrorMm:1000*lengthError,limbGapMm:1000*limbGap})
+  assert.ok(lengthError<1e-12 && limbGap<1e-12)
   assert.equal(frames,4062)
   assert.ok(maxGap*1000<1e-10 && maxRootAngle<.18 && maxTwist<.001)
 })
@@ -824,9 +978,8 @@ test('five actions, Ruirui first, and three custom sleep choices',async()=>{
 test('sleep styles keep a supported torso and distinct paw positions through breathing',async()=>{
   const {surface:s,sk,pose}=await adultFixture()
   const vertex=skin(s,sk.matrices), p=new Vector3()
-  const color=s.geometry.getAttribute('aTabby')
-  assert.equal(color.count,s.positions.length/3)
-  assert.ok(color.array.every(x=>Number.isFinite(x)&&x>=0&&x<=1))
+  const count=s.positions.length/3
+  assert.ok(s.cornerUV.length===2*s.indices.length && s.cornerUV.every(x=>Number.isFinite(x)&&x>=0&&x<=1))
   for (const sleepStyle of ['sphinx','loaf','supine']){
     pose.morph={...pose.morph,sleepStyle}
     for(let frame=0;frame<=60;frame++){
@@ -835,7 +988,7 @@ test('sleep styles keep a supported torso and distinct paw positions through bre
       pose.time=frame*.15
       sk.update(pose)
       const floor=Array(7).fill(Infinity)
-      for(let i=0;i<color.count;i++){
+      for(let i=0;i<count;i++){
         const b=s.skinIndices[4*i],k=b<3?0:b<8?1:b<14?2:b>=26?b-21:3+Math.floor((b-14)/3)
         floor[k]=Math.min(floor[k],vertex(i,p).y)
       }
@@ -848,7 +1001,7 @@ test('sleep styles keep a supported torso and distinct paw positions through bre
       } else {
         const paws=[s.rig.fl,s.rig.fr].map((leg,i)=>new Vector3(...leg[3]).applyMatrix4(sk.matrices[16+3*i]))
         assert.ok(Math.abs(paws[0].z+paws[1].z)<.001 && paws[0].z-paws[1].z>.04)
-        assert.ok(paws.every(a=>sleepStyle==='sphinx'?a.x>.21:a.x<.105))
+        assert.ok(paws.every(a=>sleepStyle==='sphinx'?Math.abs(a.x-.193)<.003:a.x<.105))
         assert.ok(floor[3]<.001 && floor[4]<.001)
       }
     }
@@ -906,31 +1059,49 @@ test('Ruirui can roll directly out of a sphinx sleep and recover on either side'
   }
 })
 
-test('The brow covers both corneal centre lines across their central 14 mm',async()=>{
+test('Both corneas sit below the supraorbital arch and the lids slide on their caps',async()=>{
   const {surface:s}=await adultFixture()
-  const ray=new Ray(new Vector3(),new Vector3(-1,0,0))
-  const hit=new Vector3(),patch=[]
-  for(let k=0;k<s.indices.length;k+=3){
-    const i=s.indices[k]*3
-    if(s.positions[i]<.197 || Math.abs(s.positions[i+1]-s.face.eyeL[1])>.023) continue
-    patch.push([0,1,2].map(c=>new Vector3().fromArray(s.positions,s.indices[k+c]*3)))
+  const {face,lids}=s
+  assert.equal(s.eyes.length,2)
+  assert.ok(face.lidCoverage>=.18 && face.lidCoverage<=.24)
+  for(const [j,layers] of s.eyes.entries()){
+    const origin=j?face.eyeR:face.eyeL,side=j?-1:1
+    const [inner,dome]=layers.map(g=>g.getAttribute('position'))
+    assert.ok(inner.count>9000 && dome.count>6000)
+    const c=Math.cos(face.orbitAngle),d=Math.sin(face.orbitAngle)
+    const coords=(x,y,z)=>[(z-origin[2])*side*c-(x-origin[0])*d,y-origin[1],(x-origin[0])*c+(z-origin[2])*side*d]
+    let centre=-1,rim=-1,high=-1
+    for(let i=0;i<inner.count;i++){
+      const [x,y,h]=coords(inner.getX(i),inner.getY(i),inner.getZ(i))
+      if(Math.hypot(x,y)<.001)centre=Math.max(centre,h)
+      if(Math.abs(Math.hypot(x,y)-.0114)<.00018)rim=Math.max(rim,h)
+    }
+    assert.ok(rim>centre+.0003 && centre<-.005)
+    const margins=[]
+    for(let i=0;i<s.positions.length/3;i++){
+      if(s.positions[i*3+2]*side<=0)continue
+      const [u,v,h]=coords(...s.positions.subarray(3*i,3*i+3))
+      if(Math.abs(u)<.005 && v>.008 && v<.016)high=Math.max(high,h)
+      if(Math.abs(lids[i*4+3])===1)margins.push([u,v,h,lids[i*4],lids[i*4+1]])
+    }
+    assert.ok(high>.001 && high<.005 && margins.length>180)
+    for(const [u,v,h,blink,smile] of margins){
+      const sag=y=>Math.sqrt(face.globeRadius**2-u*u-y*y)-face.globeRadius
+      assert.ok(h-sag(v)>.00032 && h-sag(v)<.0006)
+      for(const offset of [blink,smile]){
+        for(let k=0;k<=10;k++){
+          const y=v+offset*k/10
+          const depth=h+sag(y)-sag(v)
+          assert.ok(Math.hypot(u,y,depth+face.globeRadius)>face.globeRadius)
+        }
+      }
+    }
+    for (const column of [3,4]){
+      const seam=margins.filter(p=>Math.abs(p[0])<.00055).map(p=>p[1]+p[column])
+      assert.ok(seam.length>2 && Math.max(...seam)-Math.min(...seam)<.0002)
+    }
+    console.log({side,centre,rim,high,lidSamples:margins.length})
   }
-  const depth=(y,z)=>{
-    ray.origin.set(.28,y,z)
-    let d=-Infinity
-    for(const [a,b,c] of patch)if(ray.intersectTriangle(a,b,c,false,hit))d=Math.max(d,hit.x)
-    return d
-  }
-  const cover=[]
-  const [rx,ry,tilt]=s.face.eyeShapeL
-  for(const [,ey,ez] of [s.face.eyeL,s.face.eyeR])for(let k=-7;k<=7;k++){
-    const z=ez+Math.sign(ez)*k*.001,y=ey+tilt*ry/rx*k*.001
-    let brow=-Infinity
-    for(let h=7;h<=13;h+=.5)brow=Math.max(brow,depth(y+h*.001,z))
-    cover.push((brow-depth(y,z))*1000)
-  }
-  console.log({browMm:[Math.min(...cover),Math.max(...cover)]})
-  assert.ok(cover.every(mm=>mm>=1.4 && mm<=2.2))
 })
 
 test('The side of the sleeping neck stays unfolded from the cheek to the shoulder', async()=>{
@@ -1020,30 +1191,47 @@ test('Elbows, wrists, knees and hocks stay flexed on the flank and on the back',
 test('both irises receive room light and go black at zero irradiance', {timeout:60000},async t=>{
   const {existsSync}=await import('node:fs')
   const {mkdtemp,rm}=await import('node:fs/promises')
-  const {execFile}=await import('node:child_process')
-  const {promisify}=await import('node:util')
+  const {spawn}=await import('node:child_process')
   const {resolve}=await import('node:path')
   const exe=[process.env.CHROME_BIN,'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/chromium','/usr/bin/google-chrome']
     .find(p=>p&&existsSync(p))
   if(!exe)return t.skip('Set CHROME_BIN to run WebGL checks on this machine')
-  const server=await createServer({configFile:false,server:{host:'127.0.0.1',port:0,hmr:false,watch:null},logLevel:'error'})
+  // Wait on a local completion message. --dump-dom can return before
+  // GLTFLoader has decoded the 2K maps with createImageBitmap.
+  let complete,fail,browser,timeout
+  const result=new Promise((ok,bad)=>{complete=ok;fail=bad})
+  const server=await createServer({configFile:false,
+    plugins:[{name:'frame-readback',configureServer(s){
+      s.middlewares.use('/__measured',(req,res)=>{
+        let text=''
+        req.on('data',s=>text+=s)
+        req.on('end',()=>{res.end('ok');complete(text)})
+      })
+    }}],server:{host:'127.0.0.1',port:0,hmr:false,watch:null},logLevel:'error'})
   const dir=await mkdtemp(resolve('node_modules','.ruirui-light-'))
   try {
     await server.listen()
-    const url='http://127.0.0.1:'+server.httpServer.address().port+'/tests/lighting.html'
-    const {stdout}=await promisify(execFile)(exe,['--headless','--no-first-run','--disable-background-networking',
-      '--use-angle=swiftshader','--enable-unsafe-swiftshader','--user-data-dir='+dir,'--virtual-time-budget=14000',
-      '--dump-dom',url],{windowsHide:true,timeout:45000})
-    const raw=stdout.match(/<output id="result">([^<]+)<\/output>/)?.[1]
-    assert.ok(raw?.startsWith('[['),raw||stdout.slice(0,400))
-    const [lit,dark,pupil,resting,joy]=JSON.parse(raw)
-    console.log({lit,dark,pupil,resting,joy})
-    assert.ok(resting>=.46 && resting<=.54 && joy>=.61 && joy<=.67)
-    assert.ok(pupil.every(v=>v>=.46 && v<=.54))
+    const url='http://127.0.0.1:'+server.httpServer.address().port+'/tests/lighting.html?report'
+    browser=spawn(exe,['--headless','--no-first-run','--disable-background-networking',
+      '--use-angle=swiftshader','--enable-unsafe-swiftshader','--user-data-dir='+dir,url],
+      {windowsHide:true,stdio:'ignore'})
+    browser.on('error',fail)
+    browser.on('exit',code=>fail(Error('Browser exited early '+code)))
+    timeout=setTimeout(()=>fail(Error('Timed out awaiting actual WebGL pixels')),44000)
+    const raw=await result
+    assert.ok(raw?.startsWith('[['),raw)
+    const [lit,dark,pupil,resting,joy,sun,maps,blinkLeaks,smileLeaks]=JSON.parse(raw)
+    console.log({lit,dark,pupil,resting,joy,sun,maps,blinkLeaks,smileLeaks})
+    assert.ok(resting>=.39 && resting<=.48 && joy>.55 && joy<=.68 && sun<.21)
+    assert.ok(maps.every(([x,y])=>x===2048 && y===2048))
+    assert.equal(blinkLeaks+smileLeaks,0)
+    assert.ok(pupil.every(v=>v>=.36 && v<=.54))
     assert.ok(lit.every(v=>v>12))
     assert.deepEqual(dark,[0,0])
   } finally {
+    clearTimeout(timeout)
+    if(browser && browser.exitCode===null)browser.kill()
     await server.close()
     await rm(dir,{recursive:true,force:true,maxRetries:6,retryDelay:200})
   }

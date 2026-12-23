@@ -42,6 +42,10 @@ def load_source(path):
         rig = json.loads(f['rig'].item())
         face = json.loads(f['face'].item())
         face['pigment']=f['pigment'].astype(float)
+        for name in f.files:
+            if name.startswith('Eye') or name in ('lids','uv','blink','smile'):
+                face[name]=f[name]
+        face['folder']=path.parent
         grain, params = f['grain'], f['params']
     if (points.shape[1:] != (3,) or tri.shape[1:] != (3,) or
             bones.shape != (len(points), 4) or weights.shape != bones.shape):
@@ -173,42 +177,6 @@ def paint_face(mesh, p, rig, face):
     width = .158
     y, z = np.meshgrid(((np.arange(size)+.5)/size-.5)*width+hy,
                        (.5-(np.arange(size)+.5)/size)*width, indexing='ij')
-    # Overlay the two irises, dark limbal rings and a paired softbox reflection.
-    _, y0, z0 = np.where(z[..., None] > 0., face['eyeL'], face['eyeR']).transpose(2, 0, 1)
-    rx, ry, tilt = face['eyeShapeL']
-    u = (z0-z) / rx
-    v = (y-y0) / ry + np.sign(z0)*tilt*u
-    outward = -np.sign(z0)*u
-    corner = smooth(.46,1,-outward)
-    gap = np.maximum(0,1-u*u)**.539*(1-.12*corner)
-    v += .082*corner
-    top = .796*gap*(1-.094*outward)-v
-    edge = np.maximum(np.abs(u)-1,np.maximum(-top,-gap*(.975+.082*outward)-v))
-    v = (y-y0)/rx
-    u -= .036*np.sign(z0)
-    radial = np.hypot(u,v)
-    angle = np.arctan2(v,u)+.025*np.sin(12*radial-8*u)+.015*np.sin(32*radial+4*v)
-    fibres = np.sin(79*angle+radial*4)+.7*np.sin(119*angle-radial*10)+.53*np.sin(186*angle+4*radial)
-    pupil = np.abs(u/.501)**1.78+np.abs((v+.031)/.566)**2.12
-    gold = blend(linear((159,176,104)),linear((116,146,78)),smooth(.48,.84,radial))
-    collarette = np.exp(-((np.sqrt(pupil)-1.115-.032*fibres)/.165)**2)
-    iris = blend(gold,linear((169,159,92)),.75*collarette)
-    iris *= ((.81+.067*fibres+.075*np.sin(angle*24+radial*7))*(1-.422*smooth(-.48,.57,v)))[...,None]
-    iris = blend(iris,linear((25,29,19)),smooth(.748,.984,radial))
-    caustic = np.exp(-79*(np.hypot(u-.102,v+.018)-.677)**2)*smooth(.17,.70,-v+.24*u)
-    iris += caustic[...,None]*[.037,.046,.025]
-    iris = blend(linear((18,27,28)),iris,smooth(.88,1.11,pupil))
-    shade = smooth(.032,.624,top)
-    iris *= (.38+.62*shade)[...,None]
-    g,h = u+.279,v-.273
-    g -= .15*h
-    upper = np.exp(-(g*g+h*h)*6)
-    iris += (upper*shade)[...,None]*[.062,.083,.096]
-    glint = 1-smooth(.032,.093,np.hypot(g*1.16,h*.85))
-    glint += .37*(1-smooth(.013,.043,np.hypot(g-.118,h-.041)))
-    iris = blend(iris,linear((255,252,237)),glint*smooth(0,.21,top))
-    iris = blend(iris,linear((16,13,12)),smooth(-.152,.01,edge)*(.95+.04*smooth(-.2,.5,v))*(1-.17*corner))
-    eye = 1-smooth(.024,.122+.018*smooth(-.2,.4,v),edge)
     # Reuse the fitted follicles and the planum profile from dangoMuzzle.
     w=np.abs(z)*1000
     dy=(y-face['nose'][1])*1000
@@ -228,24 +196,24 @@ def paint_face(mesh, p, rig, face):
     nose=blend(nose,np.array([.012,.009,.008]),(.98-.045*bridge)*smooth(-1.45,-.35,border))
     nose=blend(nose,np.array([.019,.011,.009]),1-smooth(.53,1.13,nostril))
     nose*=np.random.default_rng(79).uniform(.93,1.07,size=(*dy.shape,1))
-    lip=dy+12.90+1.22*(1-np.exp(-w*w/12))-.28*smooth(5.5,14,w)
-    tail=1-smooth(6.,15.,w)
-    seam=np.exp(-1.81*w*w)*smooth(-13.55,-12.55,dy)*(1-smooth(-5,-3,dy))
-    lips=np.exp(-2.36*lip*lip)*tail
+    lip=dy+13.9+1.7*(1-np.exp(-w*w/18))+.66*smooth(4.,16.,w)
+    tail=1-smooth(9.,17.,w)
+    seam=np.exp(-1.81*w*w)*smooth(-14.4,-13.4,dy)*(1-smooth(-5,-3,dy))
+    lips=np.exp(-1.78*lip*lip)*tail
     shadow=.25*np.exp(-.129*(lip+1)**2)*tail+.24*np.exp(-.023*(dy+19)**2-.0031*w*w)
     pores=np.zeros_like(w)
     for i,(_,fy,fz) in enumerate(face['follicles']):
         dz=w-1000*fz
         pores=np.maximum(pores,(.88+.12*np.cos(5*i))*np.exp(-.83*dz**2-1.44*(y*1000-fy*1000-.23*dz)**2))
-    muzzle=blend(np.array([.103,.067,.05]),nose,rose)
-    mouth=np.maximum.reduce([rose,.85*pores,.55*lips,.74*seam,shadow,(.23-.085*bridge)*np.exp(-.53*border**2)])
+    muzzle=blend(np.array([.062,.039,.033]),nose,rose)
+    mouth=np.maximum.reduce([rose,.56*pores,.67*lips,.88*seam,shadow,(.23-.085*bridge)*np.exp(-.53*border**2)])
     # Keep the exponentially small tails of the muzzle mask off the
     # forehead, including when Blender converts packed float pixels.
     mouth *= 1-smooth(8.,11.,dy)
-    alpha = np.maximum(eye, mouth)
+    alpha=mouth
     alpha[alpha<1.e-6]=0.
-    pixels = np.concatenate([blend(muzzle, iris, eye)[...,:3],alpha[...,None]],axis=-1)
-    image = bpy.data.images.new('Ruirui | Eye and nose paint', size, size, alpha=True, float_buffer=True)
+    pixels = np.concatenate([muzzle,alpha[...,None]],axis=-1)
+    image = bpy.data.images.new('Ruirui | Muzzle paint', size, size, alpha=True, float_buffer=True)
     image.colorspace_settings.name = 'Linear Rec.709'
     image.alpha_mode = 'STRAIGHT'
     image.pixels.foreach_set(pixels.astype('f').ravel())
@@ -267,7 +235,7 @@ def paint_face(mesh, p, rig, face):
 def calico_material(obj, points, bones, weights, rig, face, params):
     mesh = obj.data
     color = mesh.color_attributes.new(name='Silver tabby', type='FLOAT_COLOR', domain='POINT')
-    # Same rest-space colour per vertex as the GLB _TABBY layer.
+    # Keep a colour guide for the curve roots and the sole material.
     base = face['pigment'].copy()
     # Use the same geodesically attached sole mask as the web shader.
     density=np.where(points[:,1]<.009,params[:,3],0.)
@@ -320,7 +288,31 @@ def calico_material(obj, points, bones, weights, rig, face, params):
     pigment = new('MixRGB','Fibre variation',-481,-74)
     pigment.blend_type = 'OVERLAY'
     pigment.inputs['Fac'].default_value = .52
-    link(col,'Color',pigment,1)
+    chart=mesh.uv_layers.new(name='Silver coat')
+    coords2=face['uv'].copy()
+    coords2[:,:,1]=1-coords2[:,:,1]
+    chart.data.foreach_set('uv',coords2.astype('f').ravel())
+    atlas=new('UVMap','Mirrored atlas',-1600,90)
+    atlas.uv_map=chart.name
+    maps=[]
+    for j,name in enumerate(('silver','grain','rough')):
+        tex=new('TexImage',name,-1250,-750*j)
+        tex.image=bpy.data.images.load(str(face['folder']/(name+'.jpg')))
+        if j:tex.image.colorspace_settings.name='Non-Color'
+        tex.image.pack()
+        link(atlas,'UV',tex,'Vector')
+        maps.append(tex)
+    # Sub-pixel islands in the webbing between the toes can sample
+    # dark neighbours. Use the same white fur as the surrounding paw.
+    web=mesh.attributes.new('Toe web','FLOAT','POINT')
+    web.data.foreach_set('value',(1-smooth(.005,.012,points[:,1])).astype('f'))
+    sock=new('Attribute','Clean webbing',-1220,366)
+    sock.attribute_name='Toe web'
+    white=new('MixRGB','Silver toe fur',-836,135)
+    white.inputs[2].default_value=(.82,.84,.86,1)
+    link(sock,'Fac',white,0)
+    link(maps[0],'Color',white,1)
+    link(white,0,pigment,1)
     link(grain,'Fac',pigment,2)
     mix = new('MixRGB','Coat and expression',-124,405)
     link(clip,0,mix,'Fac')
@@ -343,6 +335,14 @@ def calico_material(obj, points, bones, weights, rig, face, params):
     bsdf.inputs['Coat Roughness'].default_value = .16
     bsdf.inputs['Coat IOR'].default_value = 1.20
     link(mix,0,bsdf,'Base Color')
+    nm=new('NormalMap','Velvet normal',-655,-840)
+    nm.uv_map=chart.name
+    nm.inputs['Strength'].default_value=.36
+    link(maps[1],'Color',nm,'Color')
+    link(nm,0,bump,'Normal')
+    split=new('SeparateColor','Fibre roughness',-750,-1290)
+    link(maps[2],'Color',split,'Color')
+    link(split,1,surface,'To Min')
     link(surface,0,bsdf,'Roughness')
     link(strength,0,bsdf,'Sheen Weight')
     link(clip,0,bsdf,'Coat Weight')
@@ -395,7 +395,7 @@ def add_fur(obj, points, face, flows, params):
     rx, ry, tilt = face['eyeShapeL']
     u = (np.abs(z)-eye[2])/rx
     v = (y-eye[1])/ry - tilt*u
-    length *= 1-(1-smooth(.95,1.15,np.hypot(u,v)))*smooth(eye[0]-.028,eye[0]-.015,x)
+    length[np.abs(face['lids'][:,3])>.70]=0
     mask = mesh.attributes.new('Fur length','FLOAT','POINT')
     mask.data.foreach_set('value',length.astype('f'))
 
@@ -655,6 +655,95 @@ def ear_tufts(collection, arm, points, joints, weights, grain, params):
         obj.matrix_parent_inverse = (arm.matrix_world @ ear.matrix @ Matrix.Translation((0.,ear.length,0.))).inverted()
 
 
+def build_optics(collection,arm,body,face,points):
+    """Use the same eye mesh arrays and welded lid deltas as WebGL."""
+    body.shape_key_add(name='Basis')
+    for key in ('blink','smile'):
+        coords=points+face[key]
+        block=body.shape_key_add(name=key.title(),from_mix=False)
+        block.data.foreach_set('co',blender_coordinates(coords).astype('f').ravel())
+        # A corrective at half closure keeps the interpolated lid on
+        # the spherical shell rather than taking a chord through it.
+        target=points+.5*face[key]
+        for side,eye in [(1,'eyeL'),(-1,'eyeR')]:
+            mask=(points[:,2]*side>0)&(face[key][:,1]!=0)
+            axis=np.array([np.cos(face['orbitAngle']),0.,side*np.sin(face['orbitAngle'])])
+            dz=face[key][mask]@axis
+            rel=points[mask]-face[eye]
+            radius=face['globeRadius']
+            u=rel@np.array([-np.sin(face['orbitAngle']),0,side*np.cos(face['orbitAngle'])])
+            sag=lambda y:np.sqrt(np.maximum(1.e-9,radius**2-u*u-y*y))
+            corr=sag(rel[:,1]+.5*face[key][mask,1])-sag(rel[:,1])-.5*dz
+            target[mask]+=corr[:,None]*axis
+        fix=body.shape_key_add(name=key+' arc',from_mix=False)
+        fix.data.foreach_set('co',blender_coordinates(points+target-(points+.5*face[key])).astype('f').ravel())
+        driver=fix.driver_add('value').driver
+        var=driver.variables.new()
+        var.name='t'
+        var.type='SINGLE_PROP'
+        var.targets[0].id_type='KEY'
+        var.targets[0].id=body.data.shape_keys
+        var.targets[0].data_path=block.path_from_id('value')
+        driver.expression='4*t*(1-t)'
+    N=1024
+    yy,xx=np.mgrid[-1:1:complex(N),-1:1:complex(N)]*1.6
+    r=np.hypot(xx,yy)
+    theta=np.arctan2(yy,xx)+.019*np.sin(14*r+yy)
+    f=np.sin(89*theta+6*r)+.56*np.sin(139*theta-9*r)+.53*np.sin(207*theta+11*r)
+    pupil=np.abs(xx/.44)**1.78+np.abs((yy+.04)/.568)**2
+    c=blend(linear((165,182,146)),linear((85,104,67)),smooth(.35,.94,r))
+    c=blend(c,linear((189,169,105)),.63*np.exp(-((np.sqrt(pupil)-1.14-.025*f)/.17)**2))
+    c*=((.83+.107*f)*(1-.38*smooth(-.53,.47,yy)))[...,None]
+    c=blend(c,linear((27,31,19)),smooth(.816,.992,r))
+    c=blend(linear((10,14,11)),c,smooth(.89,1.10,pupil))
+    iris=bpy.data.images.new('Ruirui | Radial iris',N,N,alpha=False,float_buffer=True)
+    iris.colorspace_settings.name='Linear Rec.709'
+    iris.pixels.foreach_set(np.dstack([c,np.ones_like(xx)]).astype('f').ravel())
+    iris.update()
+    iris.pack()
+    for side,name in [(1,'EyeL'),(-1,'EyeR')]:
+        group=create_object(collection,name,None)
+        group.empty_display_size=.014
+        pole=np.array(face['eyeL' if side==1 else 'eyeR'])
+        axis=np.array([np.cos(face['orbitAngle']),0,side*np.sin(face['orbitAngle'])])
+        origin=pole-axis*face['globeRadius']
+        group.location=blender_coordinates(origin)
+        group.parent=arm
+        group.parent_type='BONE'
+        group.parent_bone='Head'
+        bone=arm.pose.bones['Head']
+        group.matrix_parent_inverse=(arm.matrix_world@bone.matrix@Matrix.Translation((0.,bone.length,0.))).inverted()
+        for i,label in enumerate(['Iris','Cornea']):
+            v=face[name+str(i)+'Vertices']
+            t=face[name+str(i)+'Triangles']
+            mesh=bpy.data.meshes.new(name+' | '+label)
+            mesh.from_pydata(blender_coordinates(v-origin).tolist(),[],t.tolist())
+            mesh.update()
+            mesh.polygons.foreach_set('use_smooth',np.ones(len(t),bool))
+            obj=create_object(collection,mesh.name,mesh)
+            obj.parent=group
+            mat=bpy.data.materials.new(mesh.name)
+            mesh.materials.append(mat)
+            mat.use_nodes=True
+            tree=mat.node_tree
+            shader=tree.nodes.get('Principled BSDF')
+            if i:
+                shader.inputs['Base Color'].default_value=(1.,1.,1.,1.)
+                shader.inputs['Transmission Weight'].default_value=1.
+                shader.inputs['Roughness'].default_value=.043
+                shader.inputs['IOR'].default_value=1.376
+                obj.visible_shadow=False
+            else:
+                coords=np.c_[(v-pole)@np.array([-axis[2],0,axis[0]]),v[:,1]-pole[1]]
+                uv=.5+coords/(3.2*face['irisRadius'])
+                layer=mesh.uv_layers.new(name='Iris')
+                layer.data.foreach_set('uv',uv[t].astype('f').ravel())
+                im=tree.nodes.new('ShaderNodeTexImage')
+                im.image=iris
+                im.location=(-451,250)
+                tree.links.new(im.outputs['Color'],shader.inputs['Base Color'])
+                shader.inputs['Roughness'].default_value=.56
+
 def studio(collection, points):
     scene = bpy.context.scene
     scene.unit_settings.system = 'METRIC'
@@ -764,6 +853,7 @@ def build(points, tri, joints, weights, rig, face, grain, params):
     arm, names = make_rig(animal,points,joints,weights,rig,face)
     obj = bind_surface(animal,arm,names,points,tri,joints,weights)
     calico_material(obj,points,joints,weights,rig,face,params)
+    build_optics(animal,arm,obj,face,points)
     add_fur(obj,points,face,grain,params)
     hairs = whiskers(animal,arm,face)
     ear_tufts(animal,arm,points,joints,weights,grain,params)
@@ -793,7 +883,7 @@ def build(points, tri, joints, weights, rig, face, grain, params):
 骨骼按身体、脸、前腿、后腿、尾巴分组。每根骨骼的 web_index 对应网页骨骼编号。
 全选骨骼后按 Alt+R、Alt+G 和 Alt+S 还原姿态。
 
-使用顶点绘制修改 Silver tabby 毛色层，眼鼻图案在已打包的 Ruirui | Eye and nose paint 图像中。
+毛色、法线、粗糙度使用打包的 2K 贴图。眼球位于 EyeL、EyeR，两组都包含虹膜与角膜。调节主体形态键 Blink、Smile 控制闭眼。
 绒毛使用 Ruirui | Groom 几何节点。视口预览默认关闭，渲染时可见，修改器中可调毛发密度。
 四只脚底使用与主网格连为一体的立体肉垫，Paw leather 属性控制皮革材质。\n胡须与眉须绑定在头骨，内耳绒毛曲线分别跟随两侧耳骨。
 Portrait studio 在编辑时隐藏。按 F12 可渲染柔光棚拍，灯光与相机均可调整。

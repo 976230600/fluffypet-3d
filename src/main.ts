@@ -626,7 +626,7 @@ class FluffyPetApp {
     flash.classList.add('flash')
     requestAnimationFrame(() => requestAnimationFrame(() => flash.classList.remove('flash')))
 
-    // Boost fur count to maximum 140k strands for razor-sharp HD snapshot!
+    // Boost fur count to maximum 208k strands for razor-sharp HD snapshot!
     const prevStrands = this.furSystem.getStrandCount()
     if (!this.isRetro) this.furSystem.setStrandCount(MAX_STRANDS)
     this.renderer.render(this.scene, this.camera)

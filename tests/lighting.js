@@ -48,9 +48,36 @@ async function measure() {
   const values=[lit,sample(0),pupil,u.uPupilWidth.value]
   fur.update(0,bind,[],0,1)
   values.push(u.uPupilWidth.value)
+  const bright=new Color(1.5,1.5,1.5)
+  fur.setLighting(new Vector3(1,0,0),bright,bright,bright)
+  fur.update(0,bind,[],0,0)
+  values.push(u.uPupilWidth.value)
+  values.push([s.baseColorTex,s.normalTex,s.roughnessTex].map(tex=>[tex.image.width,tex.image.height]))
+  // A closed lid must occlude the eyes even with extreme pupil colours.
+  // Compare pixels with and without the entire optical assembly.
+  const assembly=fur.group.children.find(o=>o.children.some(c=>c.name==='EyeL'))
+  for(const joy of [0,1]){
+    fur.update(0,bind,[],1,joy)
+    const read=visible=>{
+      assembly.visible=visible
+      renderer.render(scene,cam)
+      const data=new Uint8Array(392*90*4)
+      gl.readPixels(44,55,392,90,gl.RGBA,gl.UNSIGNED_BYTE,data)
+      return data
+    }
+    let leaks=0
+    for(const angle of [0,.78,-.78,1.23]){
+      cam.position.set(.2+.3*Math.cos(angle),y,.3*Math.sin(angle))
+      cam.lookAt(.2,y,0)
+      const yes=read(true),no=read(false)
+      leaks+=yes.filter((v,i)=>Math.abs(v-no[i])>5).length
+    }
+    values.push(leaks)
+  }
   fur.dispose()
   renderer.dispose()
   return values
 }
 try { document.querySelector('output').textContent=JSON.stringify(await measure()) }
 catch (err) { document.querySelector('output').textContent=String(err) }
+if(location.search==='?report')await fetch('/__measured',{method:'POST',body:document.querySelector('output').textContent})

@@ -1,6 +1,7 @@
 """Bake skinning and grooming into an indexed glTF mesh for the web viewer."""
 import struct
 from kitten import *
+from orbits import APEX, R, IRIS, CHAMBER, YAW, socket, lid_target, eye_layers
 
 def anchors(p):
     mm = lambda *xyz: [v*.001 for v in xyz]
@@ -8,28 +9,27 @@ def anchors(p):
     fore = lambda s: [mm(107,162,s*f),mm(88,106,s*f),mm(109,28,s*f),mm(117,12,s*f)]
     rear = lambda s: [mm(-104,165,s*h),mm(-75,105,s*h),mm(-131,63,s*h),mm(-103,12,s*h)]
     rig = dict(pelvis=mm(-104,171,0),spine=mm(1.5,168.5,0),chest=mm(107,166,0),
-        neck=mm(138,211,0),head=mm(169,278-HEAD_DROP,0),jaw=mm(206,244-HEAD_DROP,0),
+        neck=mm(138,211,0),head=mm(169,278-HEAD_DROP,0),jaw=mm(211.3,244-HEAD_DROP,0),
         earL=mm(EAR_X,EAR_Y-HEAD_DROP,p['earGap']),earR=mm(EAR_X,EAR_Y-HEAD_DROP,-p['earGap']),
         tail=(tail_path*.001).tolist(),fl=fore(1),fr=fore(-1),hl=rear(1),hr=rear(-1),
         legScale=1.095,chonk=1.,bellyY=.080,modelKey='dango')
-    # Find the apex on the actual facial field.
     from scipy.optimize import brentq
-    apex=brentq(lambda x:head(x,p['eyeY'],p['eyeSep'],p),200.,235.)
+    apex=APEX
     eye = lambda side: mm(apex,p['eyeY']-HEAD_DROP,side*p['eyeSep'])
     # Project each row onto the curved muzzle. Pigment and whiskers use
-    # the same 12 roots per side, including the mesh's 0.7 mm floor offset.
+    # the same 16 roots per side, including the mesh's 0.7 mm floor offset.
     roots=[]
-    for row in range(3):
+    for row in range(4):
         for column in range(4):
-            z=7.8+4.22*column+.87*row+.32*np.sin(3.6*column+row)
-            y=254.1-3.29*row+.17*(z-9)+.016*(z-13)**2+.23*np.cos(column+row)
-            x=brentq(lambda u:head(u,y+.7,z,p),197.,241.)
+            z=8.3+4.54*column+.89*row+.32*np.sin(3.6*column+row)
+            y=256.25-3.32*row+.153*(z-9)+.013*(z-13)**2+.23*np.cos(column+row)
+            x=brentq(lambda u:head(u,y+.7,z,p),197.,248.)
             roots.append(mm(x,y-HEAD_DROP,z))
     shape = [p['eyeRx']*.001,p['eyeRy']*.001,EYE_SLOPE*p['eyeRx']/p['eyeRy']]
     face = dict(eyeL=eye(1),eyeR=eye(-1),eyeShapeL=shape,eyeShapeR=shape,eyeRadius=shape[0],
         nose=mm(p['noseX'],p['noseY']-HEAD_DROP,0),whiskerL=roots[5],whiskerR=[*roots[5][:2],-roots[5][2]],
-        follicles=roots, noseSize=[.0144,.0087], earYaw=np.arctan(.81),
-        corneaDepth=.0032, orbitAngle=np.deg2rad(11.5),
+        follicles=roots, noseSize=[.0144,.0087], earYaw=np.arctan(.66),
+        corneaDepth=CHAMBER*.001, orbitAngle=YAW, globeRadius=R*.001, irisRadius=IRIS*.001, lidCoverage=(1-LID_CREST)/2,
         pinna=[p['earEnd']-EAR_Y,p['earGap'],p['earSpread'],p['earBase']],
         lidColor=[.111,.068,.047])
     return rig,face
@@ -138,7 +138,7 @@ def groom(m,p,tailW,seg,skull,ear):
     # Lay the short flank of the cheek smoothly below the orbital rim.
     length-=.058*skull*smooth(34,49,az)*smooth(169,203,x)*np.exp(-((y-268)/16.)**2)
     length+=.088*smooth(190,209,x)*np.exp(-((eyeV-1.1)/.32)**2-eyeU**2)
-    length=length*(1-ear)+(.235+.22*smooth(338,347,y))*ear
+    length=length*(1-ear)+(.235+.49*smooth(342,355,y))*ear
     # Gentle temple fringe through the transition from ruff to ear hair.
     length+=.095*skull*smooth(42,54,az)*np.exp(-((y-296)/12)**2)
     h,u,v,w=ear_frame(x,y,az,p)
@@ -148,7 +148,7 @@ def groom(m,p,tailW,seg,skull,ear):
     opening=(1-smooth(.78,1.,np.abs(t)))*smooth(.08,.3,h)*(1-smooth(.53,.86,h))
     source=smooth(.02,.51,m.vertex_normals[:,0])*smooth(137,149,x)*(1-smooth(172,184,x))
     tuft=opening*source*(.39+.61*smooth(.21,.77,np.abs(t)))
-    length+=tuft*.98
+    length+=tuft*1.18
     # Guard hairs fan below the malar shelf and along the soft dewlap,
     # leaving both the follicle rows and the active lip margin short.
     length+=.27*skull*smooth(226,240,y)*(1-smooth(240,248,y))*smooth(160,201,x)
@@ -173,6 +173,9 @@ def groom(m,p,tailW,seg,skull,ear):
     flow=np.stack([-1+.8*chest,-.36-.75*chest,z*.004],axis=1)
     legs=1-smooth(66,142,y)
     flow=flow*(1-legs[:,None])+[.04,-1,0]*legs[:,None]
+    # Short dorsal hairs fan towards the outer toes above the merged arch.
+    dorsal=smooth(6,15,ux)*(1-smooth(23,31,y))*smooth(5,11,y)
+    flow+=dorsal[:,None]*np.stack([.42+0*x,.16+0*x,.04*np.sign(z)*uz],axis=1)
     # The longer heel fringe wraps inward over the curved rear edge.
     sole_flow=np.stack([.86*(1-heel)-heel*(ux+7.)/14.,-.2-.49*heel,
                         np.sign(z)*(.12*(1-heel)-heel*uz/14.)],axis=1)
@@ -195,50 +198,132 @@ def groom(m,p,tailW,seg,skull,ear):
     flow/=np.maximum(1e-8,np.linalg.norm(flow,axis=1))[:,None]
     return np.column_stack([length,nose,compress,eye-tuft]),flow
 
-def pack(arrays,extras):
+
+def write_glb(points,tri,normals,uv,ind,val,params,grain,lids,blink,smile,rig,face):
+    # glTF indexes a position/normal/UV tuple. Store the welded index
+    # explicitly so contact queries retain the closed geometric topology.
     data=bytearray()
-    views=[]
-    access=[]
-    for key,raw in arrays.items():
-        raw=np.ascontiguousarray(raw)
-        views.append(dict(buffer=0,byteOffset=len(data),byteLength=raw.nbytes,target=34963 if key=='index' else 34962))
-        data.extend(raw.tobytes())
+    doc=dict(asset=dict(version='2.0',generator='Ruirui anatomical study'),scene=0,
+             scenes=[dict(nodes=[0,1,2])],nodes=[],meshes=[],bufferViews=[],accessors=[],
+             images=[],textures=[],materials=[],extensionsUsed=['KHR_materials_transmission','KHR_materials_ior'])
+    def view(raw,target=None):
+        desc=dict(buffer=0,byteOffset=len(data),byteLength=len(raw))
+        if target: desc['target']=target
+        doc['bufferViews'].append(desc)
+        data.extend(raw)
         data.extend(bytes(-len(data)%4))
+        return len(doc['bufferViews'])-1
+    def acc(raw,index=False,pos=False):
+        raw=np.ascontiguousarray(raw)
         typ='SCALAR' if raw.ndim==1 else 'VEC'+str(raw.shape[1])
-        item=dict(bufferView=len(views)-1,componentType={'f':5126,'H':5123,'B':5121}[raw.dtype.char],count=len(raw),type=typ)
-        if key=='POSITION': item.update(min=raw.min(axis=0).tolist(),max=raw.max(axis=0).tolist())
-        access.append(item)
-    attr={k:i for i,k in enumerate(arrays) if k!='index'}
-    doc=dict(asset=dict(version='2.0',generator='Ruirui implicit sculpt'),scene=0,
-             scenes=[dict(nodes=[0])],nodes=[dict(mesh=0,name='Ruirui')],
-             meshes=[dict(primitives=[dict(attributes=attr,indices=len(access)-1,extras=extras)])],
-             buffers=[dict(byteLength=len(data))],bufferViews=views,accessors=access)
+        item=dict(bufferView=view(raw.tobytes(),34963 if index else 34962),
+                  componentType={'f':5126,'H':5123,'B':5121,'I':5125}[raw.dtype.char],count=len(raw),type=typ)
+        if pos:item.update(min=raw.min(axis=0).tolist(),max=raw.max(axis=0).tolist())
+        doc['accessors'].append(item)
+        return len(doc['accessors'])-1
+    for i,name in enumerate(['silver','grain','rough']):
+        doc['images'].append(dict(name=name,bufferView=view((WORK/(name+'.jpg')).read_bytes()),mimeType='image/jpeg'))
+        doc['textures'].append(dict(source=i))
+    doc['materials']=[
+        dict(name='Silver tabby',pbrMetallicRoughness=dict(baseColorTexture=dict(index=0),metallicFactor=0,
+             metallicRoughnessTexture=dict(index=2)),normalTexture=dict(index=1,scale=.48)),
+        dict(name='Iris',pbrMetallicRoughness=dict(metallicFactor=0,roughnessFactor=.53)),
+        dict(name='Cornea',pbrMetallicRoughness=dict(metallicFactor=0,roughnessFactor=.045),
+             extensions=dict(KHR_materials_transmission=dict(transmissionFactor=.98),
+                              KHR_materials_ior=dict(ior=1.376)))]
+    pairs=np.column_stack([tri.ravel(),uv.reshape(-1,2)])
+    _,first,rev=np.unique(pairs,axis=0,return_index=True,return_inverse=True)
+    welded=tri.ravel()[first]
+    attrs=dict(POSITION=points,NORMAL=normals,_BONES=ind.astype('B'),_WEIGHTS=val,
+               _GROOM=grain,_MASKS=params,_LID=lids)
+    attr={k:acc(np.asarray(a[welded],'f'),pos=k=='POSITION') for k,a in attrs.items()}
+    attr['TEXCOORD_0']=acc(uv.reshape(-1,2)[first].astype('f'))
+    attr['_WELD']=acc(welded.astype('f'))
+    targets=[dict(POSITION=acc(target[welded].astype('f'),pos=True)) for target in [blink,smile]]
+    prim=dict(attributes=attr,indices=acc(rev.astype('I').ravel(),True),material=0,targets=targets)
+    doc['meshes'].append(dict(name='Body',primitives=[prim],weights=[0.,0.],
+                        extras=dict(rig=rig,face=face,targetNames=['Blink','Smile'])))
+    doc['nodes'].append(dict(mesh=0,name='Body'))
+    for side,name in [(1,'EyeL'),(-1,'EyeR')]:
+        layers=[]
+        for i,(v,t,n) in enumerate(eye_layers(face,side)):
+            attrs=dict(POSITION=acc(v,pos=True),NORMAL=acc(n))
+            if not i:
+                from orbits import basis
+                local=(v-face['eyeL' if side==1 else 'eyeR'])@basis(side).T*1000
+                r=np.linalg.norm(local[:,:2],axis=1)
+                colors=np.tile([.31,.38,.21],(len(v),1))
+                colors[(local[:,0]/4.84)**2+(local[:,1]/7)**2<1]=[.006,.009,.006]
+                colors[r>10.8]=[.028,.033,.018]
+                attrs['COLOR_0']=acc(colors.astype('f'))
+            layers.append(dict(attributes=attrs,indices=acc(t.ravel(),True),material=1+i))
+        doc['nodes'].append(dict(name=name,mesh=len(doc['meshes'])))
+        doc['meshes'].append(dict(name=name,primitives=layers))
+    doc['buffers']=[dict(byteLength=len(data))]
     meta=json.dumps(doc,separators=(',',':')).encode()
     meta+=b' '*(-len(meta)%4)
-    return struct.pack('<4s4I',b'glTF',2,28+len(meta)+len(data),len(meta),0x4e4f534a)+meta+struct.pack('<II',len(data),0x004e4942)+data
+    (WEB/'dango.glb').write_bytes(struct.pack('<4s4I',b'glTF',2,28+len(meta)+len(data),len(meta),0x4e4f534a)
+                             +meta+struct.pack('<II',len(data),0x004e4942)+data)
 
-if __name__=='__main__':
+def build():
+    import argparse,coat,atlas
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--reuse-sculpt',action='store_true')
+    parser.add_argument('--reuse-bake',action='store_true')
+    parser.add_argument('--reuse-uv',action='store_true')
+    flags=parser.parse_args()
     p=json.loads(Path(__file__).with_name('shape.json').read_text())
-    m=mesh(p,1.22,96000)
+    WORK.mkdir(parents=True,exist_ok=True)
+    if flags.reuse_sculpt:
+        data=np.load(WORK/'sculpt.npz')
+        base=trimesh.Trimesh(data['v'],data['t'],process=False)
+    else:
+        base=mesh(p,1.22,103000)
+        np.savez(WORK/'sculpt.npz',v=base.vertices,t=base.faces)
+    rig,face=anchors(p)
+    m,lids=socket(base,face)
+    # Reproject local subdivisions onto the alar cartilage and toe
+    # creases; a linear split alone cannot recover these small hollows.
+    v=m.vertices
+    select=(v[:,0]>222)&(v[:,1]>208)&(v[:,1]<249)&(np.abs(v[:,2])<30)&(lids[:,3]==0)
+    for _ in range(3):
+        x,y,z=v[select].T
+        fn=lambda xx:head(xx,y+.7+HEAD_DROP,np.abs(z),p)
+        slope=(fn(x+.01)-fn(x-.01))/.02
+        v[select,0]-=np.clip(fn(x)/np.maximum(.45,slope),-.34,.34)*smooth(.24,.74,slope)
+    v[:,1]+=1.72*smooth(279,301,v[:,1])*np.exp(-(v[:,2]/22)**2-((v[:,0]-162)/37)**2)
+    assert m.is_volume and m.euler_number==2 and m.body_count==1
+    xyz=np.asarray(m.vertices*.001,dtype='f')
+    tri=np.asarray(m.faces,dtype='I')
     print(m, m.bounds, 'euler',m.euler_number,flush=True)
     ind,val,*regions=paint(m,p)
-    # Freeze bone weights on the original topology. The cheek correction
-    # changes neither the joints nor the skin binding of any vertex.
-    x,y,z=m.vertices.T
-    m.vertices[:,2] -= np.sign(z)*cheek_inset(x,y,z,p['cheekInset'])
-    assert m.is_volume and m.euler_number==2 and m.body_count==1
     params,grain=groom(m,p,*regions)
-    rig,face=anchors(p)
-    xyz=np.asarray(m.vertices*.001,dtype='f')
-    assert len(xyz)<65536
-    tri=np.array(m.faces,dtype='H')
-    uv=np.clip(np.stack([(xyz[:,0]+.30)/.55,xyz[:,1]/.44],axis=1),.01,.99).astype('f')
-    WORK.mkdir(parents=True,exist_ok=True)
-    import coat
+    active=lids[:,3]!=0
+    ind[active]=[4,0,0,0]
+    val[active]=[1,0,0,0]
+    params[active,0]=.253*(1-smooth(.49,.82,np.abs(lids[active,3])))
+    params[active,1:]=0
+    blink,smile=[lid_target(xyz,face,lids,k) for k in (0,1)]
     pigment=coat.paint(xyz,face,tail_path,regions[0],regions[1])
-    np.savez(WORK/'Dango.npz',pigment=pigment,points=xyz,tri=tri,bones=ind,weights=val,rig=json.dumps(rig),face=json.dumps(face),grain=grain,params=params)
-    attrs=dict(POSITION=xyz,NORMAL=np.array(m.vertex_normals,dtype='f'),TEXCOORD_0=uv,
-               _BONES=ind.astype('B'),_WEIGHTS=val.astype('f'),_GROOM=grain.astype('f'),
-               _TABBY=pigment,_MASKS=params.astype('f'),index=tri.flatten())
-    (WEB/'dango.glb').write_bytes(pack(attrs,dict(rig=rig,face=face)))
+    if flags.reuse_uv:
+        old=np.load(WORK/'atlas.npz')
+        assert np.array_equal(old['t'],tri)
+        uv=old['uv']
+    else:
+        uv=atlas.unwrap(xyz,tri)
+        np.savez(WORK/'atlas.npz',v=xyz,t=tri,uv=uv)
+    uv=atlas.portrait_chart(xyz,tri,lids,uv)
+    layers={}
+    for side,name in [(1,'EyeL'),(-1,'EyeR')]:
+        for i,(vertices,faces,_) in enumerate(eye_layers(face,side)):
+            layers[name+str(i)+'Vertices']=vertices
+            layers[name+str(i)+'Triangles']=faces
+    np.savez(WORK/'Dango.npz',pigment=pigment,points=xyz,tri=tri,bones=ind,weights=val,
+             rig=json.dumps(rig),face=json.dumps(face),grain=grain,params=params,uv=uv,
+             lids=lids,blink=blink,smile=smile,**layers)
+    if not flags.reuse_bake: atlas.bake(xyz,tri,uv,face,tail_path,regions[0],regions[1],lids,grain)
+    write_glb(xyz,tri,m.vertex_normals,uv,ind,val,params,grain,lids,blink,smile,rig,face)
     print('Baked',len(tri),'triangles',flush=True)
+
+if __name__=='__main__':
+    build()

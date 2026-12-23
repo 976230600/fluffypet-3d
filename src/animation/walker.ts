@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { strideDistance } from './gait'
+import { PERIOD, strideDistance } from './gait'
 
 const { sin, cos, atan2, hypot, max, min, PI } = Math
 const TAU = PI * 2
@@ -108,7 +108,7 @@ export class PetWalker {
         const diff = wrapAngle(atan2(-dz, dx) - this.heading)
         targetTurn = max(-1, min(1, diff / 0.75))
         // Shorter steps through a turn, full reach when heading straight.
-        const period = this.hasUserTarget ? 0.585 : 0.72
+        const period = PERIOD
         const align = 0.20 + 0.80 * max(0, cos(diff))
         targetSpeed = stride / period * walkWeight * align * min(1, dist / 0.22)
       }
@@ -120,7 +120,7 @@ export class PetWalker {
     }
 
     this.turnRate += (targetTurn - this.turnRate) * (1 - Math.exp(-11 * dt))
-    if (active) this.heading = wrapAngle(this.heading + 2.12 * this.turnRate * dt)
+    if (active) this.heading = wrapAngle(this.heading + 1.02 * this.turnRate * dt)
     this.speed += (targetSpeed - this.speed) * (1 - Math.exp(-(active ? 6.5 : 12) * dt))
     if (this.speed < 0.0005) this.speed = 0
     // Integrate around the midpoint of a turn, even across the +/- PI seam.
@@ -132,9 +132,10 @@ export class PetWalker {
     // Shorten the arc on approach. Advance by actual ground travel so the
     // supporting paw cancels forward motion on a straight, level stride.
     const fullStride = stride * (active ? walkWeight : 1)
-    this.normalizedSpeed = min(1, this.speed * .81 / (fullStride * (1 + .67 * Math.abs(this.turnRate))))
+    const cadence=(1+.26*Math.abs(this.turnRate))/PERIOD
+    this.normalizedSpeed=min(1,this.speed/(fullStride*cadence))
     if (!this.normalizedSpeed) return
-    const travel = hypot(this.pos.x - x, this.pos.z - z)
-    this.walkPhase = (this.walkPhase + travel / (fullStride * this.normalizedSpeed)) % 1
+    const travel=hypot(this.pos.x-x,this.pos.z-z)
+    this.walkPhase=(this.walkPhase+travel/(fullStride*this.normalizedSpeed))%1
   }
 }

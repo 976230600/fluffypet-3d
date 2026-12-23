@@ -18,6 +18,9 @@ export interface FaceLandmarks {
   eyeL: Vec3
   eyeR: Vec3
   pinna?: [number,number,number,number]
+  globeRadius?: number
+  irisRadius?: number
+  lidCoverage?: number
   corneaDepth?: number
   orbitAngle?: number
   eyeRadius: number
@@ -33,6 +36,10 @@ export interface FaceLandmarks {
 
 export interface GlbPetSurfaceData {
   geometry: THREE.BufferGeometry
+  // Two independent globes, each with an iris bowl and a transparent dome.
+  eyes?: OpticalLayers
+  lids?: Float32Array
+  cornerUV?: Float32Array
   positions: Float32Array
   normals: Float32Array
   uvs: Float32Array
@@ -50,7 +57,17 @@ export interface GlbPetSurfaceData {
   isCurledBackTail: boolean
 }
 
+export type OpticalLayers = [THREE.BufferGeometry,THREE.BufferGeometry][]
+export function opticalLayers(scene: THREE.Object3D): OpticalLayers {
+  return ['EyeL','EyeR'].map(name=>{
+    const eye=scene.getObjectByName(name)
+    if(!eye || eye.children.length!==2) throw new Error('Missing optical layers for '+name)
+    return [(eye.children[0] as THREE.Mesh).geometry,(eye.children[1] as THREE.Mesh).geometry]
+  })
+}
+
 interface CachedRawGlb {
+  eyes?: OpticalLayers
   sculpt?: THREE.BufferGeometry
   positions: Float32Array
   normals: Float32Array
@@ -103,6 +120,7 @@ function fetchRawGlb(modelKey: GlbModelKey): Promise<CachedRawGlb> {
         const mesh = targetMesh as THREE.Mesh
         mesh.updateWorldMatrix(true, false)
         const geo = mesh.geometry.clone()
+        geo.userData = {...mesh.userData,...geo.userData}
         geo.applyMatrix4(mesh.matrixWorld)
         if (!geo.attributes.normal) geo.computeVertexNormals()
 
@@ -148,6 +166,7 @@ function fetchRawGlb(modelKey: GlbModelKey): Promise<CachedRawGlb> {
         const roughnessTex = mat?.roughnessMap ?? null
 
         resolve({
+          eyes: modelKey==='dango' ? opticalLayers(gltf.scene) : undefined,
           sculpt: modelKey === 'dango' ? geo : undefined,
           positions,
           normals,
@@ -210,7 +229,7 @@ export function bindGlbPetSurface(
 ): GlbPetSurfaceData {
   if (modelKey === 'dango') {
     if (!raw.sculpt) throw new Error('Missing authored cat surface')
-    return bindDango(raw.sculpt, morph)
+    return bindDango(raw.sculpt, morph,raw)
   }
   const vCount = raw.positions.length / 3
   const positions = new Float32Array(vCount * 3)
@@ -978,42 +997,50 @@ export function bindGlbPetSurface(
 
 // The sculpt is already in metres. Keep the original weights and landmarks,
 // bypassing the automatic rig intended for unrelated standing GLBs.
-function bindDango(source: THREE.BufferGeometry, morph: PetMorphology): GlbPetSurfaceData {
-  const { rig, face } = source.userData as {rig: BindRig; face: FaceLandmarks}
-  const read = (key: string) => new Float32Array(source.getAttribute(key).array)
-  const pigment = read('_tabby')
-  const positions = read('position')
-  const normals = read('normal')
-  const uvs = read('uv')
-  const skinIndices = read('_bones')
-  const skinWeights = read('_weights')
-  const furFlows = read('_groom')
-  const furParams = read('_masks')
-  const indices = new Uint32Array(source.index!.array)
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('aTabby', new THREE.BufferAttribute(pigment,3))
-  const anatUvs = new Float32Array(uvs)
-  for (let i = 0; i < positions.length / 3; i++) {
-    const tail = 1-smoothstep(-.195,-.164,positions[3*i])
-    furParams[4*i] *= morph.furLength*(1+tail*(morph.tailFluff-1)*.2)
-    if (morph.photoProjection === 'front') {
-      const [x,y,z] = [positions[3*i],positions[3*i+1],positions[3*i+2]]
-      const a = Math.atan2(z,y-.168-.088*smoothstep(.095,.17,x))
-      anatUvs[i*2+1] = a / (Math.PI*2) + 0.5
-    }
+function bindDango(source: THREE.BufferGeometry,morph:PetMorphology,raw:CachedRawGlb):GlbPetSurfaceData {
+  const {rig,face}=source.userData as {rig: BindRig;face:FaceLandmarks}
+  const weld=source.getAttribute('_weld').array
+  let count=0
+  for(const w of weld) count=Math.max(count,w+1)
+  const geometry=new THREE.BufferGeometry()
+  // UV seams need distinct texture coordinates. The CPU skeleton and
+  // picking use the original welded index, shared even at the eyelids.
+  function bind(name:string,attribute:string,size:number,src?:Float32Array) {
+    const data=src ?? new Float32Array(source.getAttribute(name).array)
+    const packed=new Float32Array(count*size)
+    for(let i=0;i<weld.length;i++)for(let c=0;c<size;c++)packed[weld[i]*size+c]=data[i*size+c]
+    geometry.setAttribute(attribute,new THREE.BufferAttribute(data,size))
+    return packed
   }
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions,3))
-  geometry.setAttribute('normal', new THREE.BufferAttribute(normals,3))
-  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs,2))
-  geometry.setAttribute('aAnatUv', new THREE.BufferAttribute(anatUvs,2))
-  geometry.setAttribute('aSkinIndex', new THREE.BufferAttribute(skinIndices,4))
-  geometry.setAttribute('aSkinWeight', new THREE.BufferAttribute(skinWeights,4))
-  geometry.setAttribute('aFurParam', new THREE.BufferAttribute(furParams,4))
-  geometry.setIndex(new THREE.BufferAttribute(indices,1))
+  const p=source.getAttribute('position').array
+  const masks=new Float32Array(source.getAttribute('_masks').array)
+  const photo=new Float32Array(weld.length*2)
+  for(let i=0;i<weld.length;i++){
+    const x=p[3*i],y=p[3*i+1],z=p[3*i+2]
+    const tail=1-smoothstep(-.195,-.164,x)
+    masks[4*i]*=morph.furLength*(1+tail*(morph.tailFluff-1)*.2)
+    photo[i*2]=clamp((x+.30)/.55,.01,.99)
+    photo[i*2+1]=morph.photoProjection==='front'
+      ? .5+Math.atan2(z,y-.168-.088*smoothstep(.095,.17,x))/(2*Math.PI)
+      : clamp(y/.44,.01,.99)
+  }
+  const positions=bind('position','position',3),normals=bind('normal','normal',3)
+  const skinIndices=bind('_bones','aSkinIndex',4),skinWeights=bind('_weights','aSkinWeight',4)
+  const furFlows=bind('_groom','aFurFlow',3),furParams=bind('_masks','aFurParam',4,masks)
+  const lids=bind('_lid','aLid',4)
+  const uvs=bind('uv','uv',2),anatUvs=bind('','aAnatUv',2,photo)
+  const split=new Uint32Array(source.index!.array)
+  const indices=new Uint32Array(split.length),cornerUV=new Float32Array(2*split.length)
+  const chart=source.getAttribute('uv').array
+  for(let i=0;i<split.length;i++){
+    const j=split[i]
+    indices[i]=weld[j]
+    cornerUV[2*i]=chart[j*2]
+    cornerUV[2*i+1]=chart[j*2+1]
+  }
+  geometry.setIndex(new THREE.BufferAttribute(split,1))
   geometry.computeBoundingSphere()
-  return {geometry, positions, normals, uvs, anatUvs, skinIndices, skinWeights, furParams, furFlows,
-    indices, rig, face, baseColorTex: neutralTexture, normalTex: null, roughnessTex: null, isCurledBackTail: false}
+  return {geometry,positions,normals,uvs,anatUvs,skinIndices,skinWeights,furParams,furFlows,
+    indices,rig,face,lids,cornerUV,eyes:raw.eyes,baseColorTex:raw.baseColorTex,
+    normalTex:raw.normalTex,roughnessTex:raw.roughnessTex,isCurledBackTail:false}
 }
-
-const neutralTexture = new THREE.DataTexture(new Uint8Array([142,142,142,255]),1,1)
-neutralTexture.needsUpdate = true
