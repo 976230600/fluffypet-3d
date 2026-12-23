@@ -15,7 +15,7 @@ float muzzleVelvet(vec3 p) {
     *(1.-smoothstep(.022,.043,abs(p.z)));
 }
 vec3 muzzleBounce(vec3 p,vec3 normal) {
-  return vec3(.216,.201,.185)*muzzleVelvet(p)*(.27+.73*smoothstep(-.25,.84,-normal.y));
+  return vec3(.201,.205,.21)*muzzleVelvet(p)*(.27+.73*smoothstep(-.25,.84,-normal.y));
 }
 
 // The base coat is baked once in modeling/coat.py for both renderers.
@@ -38,20 +38,22 @@ vec3 dangoMuzzle(vec3 col, vec3 bind, vec3 leather) {
   if(p.x<204. || y>10. || y< -29. || w>28.) return col;
   float front=smoothstep(205.,217.,p.x);
   // Keep this rest curve registered to lip_height in the sculpt.
-  float lip=y+13.9+1.7*(1.-exp(-w*w/18.))+.66*smoothstep(4.,16.,w)-.78*tanh(p.z/4.6)*(1.-smoothstep(13.,24.,w));
+  float lip=y+13.9+1.7*(1.-exp(-w*w/18.))+.66*smoothstep(4.,16.,w)-1.61*tanh(p.z/4.35)*(1.-smoothstep(13.,24.,w));
   float tail=1.-smoothstep(9.,17.,w);
   float seam=exp(-1.81*w*w)*smoothstep(-14.4,-13.4,y)*(1.-smoothstep(-5.,-3.,y));
-  float mouth=exp(-1.78*lip*lip)*tail;
+  float mouth=exp(-1.12*lip*lip)*tail;
   float cleft=exp(-.24*w*w-.072*(y+8.4)*(y+8.4));
   float roll=exp(-.129*(lip+1.)*(lip+1.))*tail;
   float chin=exp(-.023*(y+19.)*(y+19.)-.0031*w*w);
-  col*=1.-.22*chin;
+  col*=1.-.06*chin;
   col*=1.-front*(.22*cleft+.25*roll);
-  col=mix(col,vec3(.062,.039,.033),front*max(.88*seam,.57*mouth));
-  float halfGap=1.125*(1.-smoothstep(1.,13.,abs(p.z-.65)));
-  float gap=(1.-smoothstep(halfGap-.18,halfGap+.22,abs(lip)))*smoothstep(.01,.24,halfGap);
+  col=mix(col,vec3(.062,.039,.033),front*max(.88*seam,.79*mouth));
+  float halfGap=1.96*(1.-smoothstep(.25,15.,abs(p.z-1.4)));
+  float fringe=mix(.81,.36,smoothstep(.05,1.6,halfGap));
+  float gap=(1.-smoothstep(halfGap-fringe,halfGap+fringe,abs(lip)))*smoothstep(.015,.61,halfGap);
+  col*=1.-.39*exp(-.35*lip*lip)*tail;
   float rose=exp(-20.*(lip+.72*halfGap)*(lip+.72*halfGap));
-  col=mix(col,mix(vec3(.015,.008,.009),vec3(.21,.053,.052),rose*.54),gap*front*.91);
+  col=mix(col,mix(vec3(.006,.003,.005),vec3(.142,.041,.052),rose*.53),gap*front*.989);
   float pores=0.;
   for(int i=0;i<16;i++){
     vec3 root=p.z>0.?uFollicles[i]:uFolliclesR[i];
@@ -74,7 +76,7 @@ vec3 dangoMuzzle(vec3 col, vec3 bind, vec3 leather) {
   float nostril=length(vec2(u*.456,alar*(.945+.18*u)));
   vec3 nose=leather*(.67+.265*smoothstep(-3.9,3.4,y));
   nose*=1.-.49*exp(-3.8*w*w)*(1.-smoothstep(-3.,.5,y));
-  nose=mix(nose,vec3(.012,.009,.008),(.95-.36*bridge)*smoothstep(-1.06,-.12,border));
+  nose=mix(nose,vec3(.012,.009,.008),(1.-.14*bridge)*smoothstep(-1.36,-.22,border));
   nose=mix(nose,vec3(.019,.011,.009),1.-smoothstep(.53,1.13,nostril));
   col*=1.-(.23-.085*bridge)*exp(-.53*border*border)*smoothstep(217.,225.,p.x);
   return mix(col,nose,skin);

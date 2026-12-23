@@ -193,31 +193,32 @@ def paint_face(mesh, p, rig, face):
     delta=w-4.46
     alar=dy+.32-.48*delta+.125*delta*delta
     nostril=np.hypot(delta*.456,alar*(.945+.18*delta))
-    nose=linear((165,96,80))*(.67+.265*smooth(-3.9,3.4,dy))[...,None]
+    nose=linear((125,81,70))*(.67+.265*smooth(-3.9,3.4,dy))[...,None]
     nose*= (1-.49*np.exp(-3.8*w*w)*(1-smooth(-3,.5,dy)))[...,None]
-    nose=blend(nose,np.array([.012,.009,.008]),( .95-.36*bridge)*smooth(-1.06,-.12,border))
+    nose=blend(nose,np.array([.012,.009,.008]),(1.-.14*bridge)*smooth(-1.36,-.22,border))
     nose=blend(nose,np.array([.019,.011,.009]),1-smooth(.53,1.13,nostril))
     nose*=np.random.default_rng(79).uniform(.93,1.07,size=(*dy.shape,1))
     w=w*.875
     dy=dy*.868
     lip=dy+13.9+1.7*(1-np.exp(-w*w/18))+.66*smooth(4.,16.,w)
-    lip-=.78*np.tanh(1000*z/4.6)*(1-smooth(13.,24.,w))
-    half=1.125*(1-smooth(1.,13.,np.abs(1000*z-.65)))
-    aperture=(1-smooth(half-.18,half+.22,np.abs(lip)))*smooth(.01,.24,half)
+    lip-=1.61*np.tanh(1000*z/4.35)*(1-smooth(13.,24.,w))
+    half=1.96*(1-smooth(.25,15.,np.abs(1000*z-1.4)))
+    fringe=.81-.45*smooth(.05,1.6,half)
+    aperture=(1-smooth(half-fringe,half+fringe,np.abs(lip)))*smooth(.015,.61,half)
     tail=1-smooth(9.,17.,w)
     seam=np.exp(-1.81*w*w)*smooth(-14.4,-13.4,dy)*(1-smooth(-5,-3,dy))
-    lips=np.exp(-1.78*lip*lip)*tail
-    shadow=.25*np.exp(-.129*(lip+1)**2)*tail+.24*np.exp(-.023*(dy+19)**2-.0031*w*w)
+    lips=np.exp(-1.12*lip*lip)*tail
+    shadow=.25*np.exp(-.129*(lip+1)**2)*tail+.06*np.exp(-.023*(dy+19)**2-.0031*w*w)
     pores=np.zeros_like(w)
     for i,(_,fy,fz) in enumerate(face['follicles']):
         dz=w-1000*fz
         pores=np.maximum(pores,(.88+.12*np.cos(5*i))*np.exp(-.83*dz**2-1.44*(y*1000-fy*1000-.23*dz)**2))
     muzzle=blend(np.array([.062,.039,.033]),nose,rose)
-    mouth=np.maximum.reduce([rose, .46*pores,.57*lips,.88*seam,shadow,(.23-.085*bridge)*np.exp(-.53*border**2)])
+    mouth=np.maximum.reduce([rose, .46*pores,.79*lips,.88*seam,shadow,(.23-.085*bridge)*np.exp(-.53*border**2)])
     # Keep the exponentially small tails of the muzzle mask off the
     # forehead, including when Blender converts packed float pixels.
     mouth *= 1-smooth(8.,11.,dy)
-    muzzle=blend(muzzle,blend(np.array([.015,.008,.009]),np.array([.21,.053,.052]),.68*np.exp(-20*(lip+.72*half)**2)),aperture)
+    muzzle=blend(muzzle,blend(np.array([.006,.003,.005]),np.array([.142,.041,.052]),.53*np.exp(-20*(lip+.72*half)**2)),aperture)
     alpha=np.maximum(mouth,aperture)
     alpha[alpha<1.e-6]=0.
     pixels = np.concatenate([muzzle,alpha[...,None]],axis=-1)
@@ -699,8 +700,8 @@ def build_optics(collection,arm,body,face,points):
     theta=np.arctan2(yy,xx)+.019*np.sin(14*r+yy)
     f=np.sin(89*theta+6*r)+.56*np.sin(139*theta-9*r)+.53*np.sin(207*theta+11*r)
     pupil=np.abs(xx/.57)**1.78+np.abs((yy+.025)/.702)**2
-    c=blend(linear((166,174,111)),linear((95,101,56)),smooth(.35,.94,r))
-    c=blend(c,linear((189,169,105)),.63*np.exp(-((np.sqrt(pupil)-1.14-.025*f)/.17)**2))
+    c=blend(linear((145,171,128)),linear((76,100,78)),smooth(.35,.94,r))
+    c=blend(c,linear((174,176,119)),.63*np.exp(-((np.sqrt(pupil)-1.14-.025*f)/.17)**2))
     c*=((.83+.107*f)*(1-.38*smooth(-.53,.47,yy)))[...,None]
     c=blend(c,linear((27,31,19)),smooth(.816,.992,r))
     c=blend(linear((10,14,11)),c,smooth(.89,1.10,pupil))
@@ -820,9 +821,9 @@ def studio(collection, points):
         lamp.location = position
         lamp.rotation_euler = (center - lamp.location).to_track_quat('-Z','Y').to_euler()
 
-    softbox('Window',(-.58,-.48,.79),.59,12.,(1,.89,.76))
+    softbox('Window',(-.58,-.48,.79),.59,12.,(.98,.99,1))
     softbox('Bounce',(.51,-.53,.53),.66,4.2,(.80,.89,1))
-    softbox('Rim',(.30,.44,.70),.39,13.,(1,.88,.69))
+    softbox('Rim',(.30,.44,.70),.39,13.,(.93,.97,1))
     # Keep the studio out of the modelling viewport, but active for F12.
     for obj in collection.objects:
         obj.hide_set(True)

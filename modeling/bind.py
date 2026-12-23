@@ -137,7 +137,7 @@ def groom(m,p,tailW,seg,skull,ear):
     eyeD=np.hypot(eyeU,eyeV)
     eye=(1-smooth(.82,1.15,eyeD))*smooth(190,205,x)
     nose=(1-smooth(.83,1.25,np.hypot(z/9,(y-p['noseY'])/5.7)))*smooth(222,229,x)
-    lip=(1-smooth(.89,2.6,np.abs(y-lip_height(az)-mouth_offset(z))))*(1-smooth(7.,15.5,az))*smooth(208,220,x)
+    lip=(1-smooth(1.58,3.5,np.abs(y-lip_height(az)-mouth_offset(z))-mouth_profile(z)[1]))*(1-smooth(11.,18.,az))*smooth(208,220,x)
     bare=np.maximum(nose,lip)
     foot=1-smooth(14,42,height)
     chest=np.exp(-((x-135)/45)**2-((y-173)/61)**2)
@@ -294,11 +294,13 @@ def write_glb(points,tri,normals,uv,ind,val,params,grain,lids,rig,face):
                              +meta+struct.pack('<II',len(data),0x004e4942)+data)
 
 def build():
-    import argparse,coat,atlas
+    import argparse,atlas
     parser=argparse.ArgumentParser()
     parser.add_argument('--reuse-sculpt',action='store_true')
     parser.add_argument('--reuse-bake',action='store_true')
     parser.add_argument('--reuse-uv',action='store_true')
+    parser.add_argument('--scan', type=Path, help='Optional local reconstruction')
+    parser.add_argument('--photos', type=Path, help='Optional local view manifest')
     flags=parser.parse_args()
     p=json.loads(Path(__file__).with_name('shape.json').read_text())
     WORK.mkdir(parents=True,exist_ok=True)
@@ -319,7 +321,19 @@ def build():
         fn=lambda xx:head(xx,y+.7+HEAD_DROP,np.abs(z),p)
         slope=(fn(x+.01)-fn(x-.01))/.02
         v[select,0]-=np.clip(fn(x)/np.maximum(.45,slope),-.34,.34)*smooth(.24,.74,slope)
-    v[:,1]+=1.72*smooth(279,301,v[:,1])*np.exp(-(v[:,2]/22)**2-((v[:,0]-162)/37)**2)
+    # Round the transition to the chin; preserve the philtrum, neck
+    # and optical patch. Taper the lower outline in both projections.
+    x,y,z=v.T
+    jaw=smooth(174,201,y)*smooth(130,176,x)*(1-smooth(204,235,y))*smooth(7,54,abs(z))
+    v[:,1]+=jaw*9.4
+    v[:,2]*=1-.063*jaw
+    # Crown arc and the naturally flared, low-set pinna root.
+    v[:,1]+=2.32*smooth(280,300,y)*np.exp(-(z/21)**2-((x-164)/39)**2)
+    v[:,2]-=2.5*np.sign(z)*smooth(46,67,abs(z))*np.exp(-((y-292)/15)**2)
+    if flags.scan:
+        from scan_fit import conform
+        conform(m,lids,flags.scan,p)
+        v=m.vertices
     assert m.is_volume and m.euler_number==2 and m.body_count==1
     symmetric=np.asarray(m.vertices*.001,dtype='f')
     sculpt_lips(v)
@@ -371,8 +385,6 @@ def build():
     params[np.abs(lids[:,3])>=1,0]=0
     params[active,1:]=0
     blink,smile=[lid_target(xyz,face,lids,k) for k in (0,1)]
-    pigment=coat.paint(xyz,face,tail_path,regions[0],regions[1])
-    pigment=atlas.lid_velvet(pigment,xyz,lids,face).astype('f')
     if flags.reuse_uv:
         old=np.load(WORK/'atlas.npz')
         assert np.array_equal(old['t'],tri)
@@ -381,6 +393,9 @@ def build():
         uv=atlas.unwrap(symmetric,tri)
         np.savez(WORK/'atlas.npz',v=xyz,t=tri,uv=uv)
     uv=atlas.portrait_chart(xyz,tri,lids,uv)
+    if not flags.reuse_bake:
+        atlas.bake(xyz,tri,uv,face,tail_path,regions[0],regions[1],lids,grain,flags.photos)
+    pigment=atlas.root_colours(tri,uv,len(xyz))
     layers={}
     for side,name in [(1,'EyeL'),(-1,'EyeR')]:
         for i,(vertices,faces,_) in enumerate(eye_layers(face,side)):
@@ -389,7 +404,6 @@ def build():
     np.savez(WORK/'Dango.npz',pigment=pigment,points=xyz,tri=tri,bones=ind,weights=val,
              rig=json.dumps(rig),face=json.dumps(face),grain=grain,params=params,uv=uv,
              lids=lids,blink=blink,smile=smile,**layers)
-    if not flags.reuse_bake: atlas.bake(xyz,tri,uv,face,tail_path,regions[0],regions[1],lids,grain)
     write_glb(xyz,tri,m.vertex_normals,uv,ind,val,params,grain,lids,rig,face)
     print('Baked',len(tri),'triangles',flush=True)
 

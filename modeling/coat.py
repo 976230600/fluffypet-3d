@@ -40,9 +40,9 @@ def paint(points, face, tail, tailweight, segment):
     y=y+12*ramp(32,124,y)+(lift-12)*skull
     a=np.abs(z)
     # Work in display RGB for painted boundaries, then convert to linear.
-    ink=np.array([39.,37.,38.])
+    ink=np.array([28.,30.,34.])
     snow=np.array([235.,237.,239.])
-    silver=np.array([202.,200.,194.])
+    silver=np.array([207.,210.,214.])
     ripple=2.6*sin(.096*x+.07*z)*sin(.12*y-.04*z)+1.25*sin(.19*y+.18*z+.22*x)+.74*sin(.56*x-.43*y+.35*z)
     # Periodic modulation is especially visible in the dark saddles.
     # Break up both band edges and pigmentation in rest-space instead.
@@ -56,7 +56,7 @@ def paint(points, face, tail, tailweight, segment):
     # band on each guard hair is evaluated independently by both shaders.
     mist+=.052*cos(y*.207-z*.127)*sin(x*.171)
     flick=1.72*speckle+2.67*wisps
-    silvercoat=mix(silver,np.array([99.,93.,88.]),mist)
+    silvercoat=mix(silver,np.array([97.,101.,106.]),mist)
     # Elongated, incomplete crescents, with slightly different centres on
     # the two flanks. Connect the upper arc to the three dorsal ribbons.
     u=x+33+6*np.sign(z)-.38*(y-173)+1.24*ripple+7*sin(.062*y+.008*z)+flick
@@ -115,9 +115,8 @@ def paint(points, face, tail, tailweight, segment):
     collar *= 1-.61*ramp(42,68,a+.9*ripple)*ramp(177,211,y)
     gap=1-ramp(6,27,np.abs(z+7*sin(.16*y)+2.5*ripple))
     breaks=np.clip(.92+.18*wisps-.54*gap-.45*(1-ramp(1,8,np.abs(a-37+flick))),.19,1)
-    bib=mix(snow,np.array([38.,34.,33.]),.115+.727*collar*breaks)
+    bib=mix(snow,np.array([34.,37.,41.]),.115+.727*collar*breaks)
     bib=mix(bib,silvercoat,.35*ramp(14,53,a))
-    bib+=np.array([11.,3.,-5.])*(4*collar*(1-collar))[:,None]
     bib=mix(bib,ink,.29*dots*(1-ramp(163,195,y)))
     throat=ramp(99,144,x+.16*(y-174)-.15*a)*ramp(110,157,y)*(1-ramp(223,255,y))
     coat=mix(coat,bib,throat)
@@ -145,7 +144,7 @@ def paint(points, face, tail, tailweight, segment):
     dy=(y-292)/12
     tip=np.abs(a-11.7-2.6*dy+.34*flick)
     drop=hypot(tip/(5.42-1.35*np.clip(dy,-1,1)),dy)
-    head=mix(head,[241.,237.,224.],.949*(1-ramp(.4,1.33,drop))*ramp(184,208,x))
+    head=mix(head,[241.,243.,246.],.949*(1-ramp(.4,1.33,drop))*ramp(184,208,x))
     # The dark eye corners turn down to meet the second cheek line.
     side=(a-35)+.29*(209-x)
     upper=y-282-.32*side+.016*side**2+1.18*g+.76*sin(.35*side)
@@ -164,17 +163,17 @@ def paint(points, face, tail, tailweight, segment):
     eyeu=(a-ez)/(rx*1000)
     eyev=(y-ey)/(ry*1000)-slope*eyeu
     ring=(1-ramp(.015,.49,np.abs(hypot(eyeu,eyev)-1.11+.042*flick)))*ramp(-.13,.66,-eyev)
-    head=mix(head,np.array([245.,244.,232.]),front*ring*.35)
+    head=mix(head,np.array([243.,245.,247.]),front*ring*.35)
     head=mix(head,ink,.56*exp(-((a-14.8+.42*(y-273))/2.4)**2-((y-273)/9.8)**2)*front)
-    mask=exp(-(a/12.8)**2-((y-268.8)/12.4)**2)*ramp(205,221,x)
-    head=mix(head,np.array([193.,171.,143.]),mask)
+    mask=exp(-(a/8.4)**2-((y-268.8)/12.4)**2)*ramp(205,221,x)
+    head=mix(head,np.array([194.,182.,166.]),mask)
     muzzle=(1-ramp(252,266,y+.14*a+.4*ripple))*front
     head=mix(head,snow,muzzle)
     for px,py,pz in face['follicles']:
         du=a-1000*pz
         dv=y-lift-1000*py-.2*du
         head=mix(head,ink,.438*np.exp(-.88*du*du-1.27*dv*dv)*front)
-    head=mix(head,ink,.74*exp(-(z/8.5)**2-((y-243.7)/3.7)**2)*front)
+    head=mix(head,ink,.16*exp(-(z/7.5)**2-((y-244.)/3.)**2)*front)
     # Dark-backed, softly mottled pinnae and cool taupe concha.
     high,gap,extent,base=face['pinna']
     h=np.clip((y-300)/high,0,1)
@@ -186,11 +185,8 @@ def paint(points, face, tail, tailweight, segment):
     patch=exp(-((h-.5)/.26)**2-(across/.66)**2)
     pinna=mix(ink,silver,.053+.36*patch+.16*ramp(-1,4,plane-mid))
     cup=(1-ramp(.68,.96,np.abs(across)))*ramp(.1,2.9,plane-mid)
-    pinna=mix(pinna,np.array([140.,132.,126.]),cup)
+    pinna=mix(pinna,np.array([141.,139.,141.]),cup)
     head=mix(head,pinna,ear)
-    head+=np.array([6.8,1.6,-3.1])*mx(cheek,ear*(1-cup)*(1-ramp(.15,.58,h)))[:,None]
-    edge=4*dark*(1-dark)*(1-leg)*(1-throat)
-    coat+=np.array([6.6,1.5,-3.5])*edge[:,None]
     coat=mix(coat,head,ramp(210,255,y+.25*(x-140))*ramp(76,153,x))
     # Use distance along the curved centreline so the last 20% stays
     # solid charcoal regardless of orientation or tail movement.

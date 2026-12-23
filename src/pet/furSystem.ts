@@ -668,7 +668,7 @@ void main() {
   vec3 albedo = uUseCustomCoat > 0.5
     ? texture2D(uCustomCoatTex, vRootAnatUv).rgb
     : coatPigment(texture2D(uBaseColorTex, vRootUv).rgb, vBindPos);
-  if (uDango>.5) albedo=mix(albedo,vec3(.97,.936,.87),1.-smoothstep(.004,.009,vBindPos.y));
+  if (uDango>.5) albedo=mix(albedo,vec3(.94,.95,.96),1.-smoothstep(.004,.009,vBindPos.y));
   if(uDango>.5 && uUseCustomCoat<.5) albedo=agouti(albedo,vShadeRand,vT);
   albedo=mix(albedo,vec3(.89,.932,.992),vFeather*(.61+.34*smoothstep(0.,.45,vT)));
   // Pigment varies along the grain rather than as pixel-sized noise.
@@ -1106,9 +1106,17 @@ export class PetFurSystem {
     for (const mat of [this.undercoatMat, this.furMat]) {
       if (!mat) continue
       mat.uniforms.uSunDir.value.copy(sunDir)
-      mat.uniforms.uSunColor.value.copy(sunColor)
-      mat.uniforms.uSkyColor.value.copy(skyColor)
-      mat.uniforms.uGroundColor.value.copy(groundColor)
+      const u=mat.uniforms
+      // Desaturate incident light for the photographed coat alone.
+      const silver=u.uDango.value && !u.uUseCustomCoat.value
+      const illuminate=(dst: THREE.Color, light: THREE.Color, neutral: number)=>{
+        const lum=light.r*.2126+light.g*.7152+light.b*.0722
+        const t=silver?neutral:0
+        dst.setRGB(light.r+(lum-light.r)*t,light.g+(lum-light.g)*t,light.b+(lum-light.b)*t)
+      }
+      illuminate(u.uSunColor.value,sunColor,.88)
+      illuminate(u.uSkyColor.value,skyColor,.64)
+      illuminate(u.uGroundColor.value,groundColor,.94)
     }
   }
 
@@ -1149,7 +1157,7 @@ export class PetFurSystem {
     const aperture=.572-.415*THREE.MathUtils.smoothstep(daylight,.29,1)
     u.uPupilWidth.value = u.uDango.value ? Math.min(.705,aperture+.139*happySquint+.055*dance)
       : restingPupil + (0.69 - restingPupil) * dance
-    u.uBlink.value = u.uDango.value ? blink+(1-blink)*(.158+.193*THREE.MathUtils.smoothstep(daylight,.28,1)) : blink
+    u.uBlink.value = u.uDango.value ? blink+(1-blink)*(.115+.178*THREE.MathUtils.smoothstep(daylight,.28,1)) : blink
     u.uHappySquint.value = happySquint
     const mats = u.uBoneMatrices.value as THREE.Matrix4[]
     for (let i = 0; i < BONE_COUNT; i++) mats[i].copy(boneMatrices[i])

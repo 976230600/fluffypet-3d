@@ -1,5 +1,5 @@
 {
-  "jaw": 24.25,
+  "jaw": 21.5,
   "jawY": 240.83586509312346,
   "whisker": 17.5,
   "lipX": 215.55,
@@ -10,7 +10,7 @@
   "eyeRx": 11.5,
   "eyeRy": 9.76,
   "earGap": 43.0,
-  "earSpread": 20.8,
+  "earSpread": 26.0,
   "earEnd": 352.65,
   "earBase": 23.4,
   "earCup": 10.5,
@@ -28,6 +28,6 @@
   "ankle": 15.9,
   "tail": 18.6,
   "legZ": 39.6,
-  "upperLidDrop": 1.06,
+  "upperLidDrop": 0.78,
   "tipSplay": 2.5
 }

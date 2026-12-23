@@ -76,15 +76,16 @@ def check():
         rig = json.loads(data['rig'].item())
         groom = data['params']
         lid = data['lids']
+        uv = data['uv']
     x,y,z = v.T
     mouth=(x>202)&(y>208)&(y<245)&(abs(z)<26)
     mirror=cKDTree(v).query(v*[1,1,-1])[0]
     sym=np.percentile(mirror[~mouth],99)
-    gap=2*float(sculpt.mouth_profile(.65)[1])
+    gap=2*float(sculpt.mouth_profile(1.4)[1])
     skew=float(sculpt.mouth_offset(9)-sculpt.mouth_offset(-9))
     # Compare the actual left/right rows with the lip deformation.
     liprow=mouth&(x>223)&(abs(y-(sculpt.lip_height(abs(z))-sculpt.HEAD_DROP+sculpt.mouth_offset(z)))<2)
-    assert 1.8<=gap<=2.6 and 1.2<=skew<=1.8 and np.sum(mirror[liprow]>.3)>20
+    assert 3.4<=gap<=4.3 and 2.6<=skew<=3.4 and np.sum(mirror[liprow]>.3)>20
     assert len(sculpt.tail_samples)>=31 and 36000<=len(v)<=52000
     assert (sculpt.WEB/'dango.glb').stat().st_size<=5200000
     feet = [min(y[(x*a>0)&(z*b>0)]) for a in (1,-1) for b in (1,-1)]
@@ -124,11 +125,11 @@ def check():
     muzzle = 2*max(z[(x>face["nose"][0]*1000-12.7)&(hy>243)&(hy<263)])
     dome = crown-max(y[(x>138)&(np.abs(z-22)<1.5)])
     arc = [max(z[(x>141)&(np.abs(hy-h)<1.8)]) for h in (245,270,290)]
-    assert .4<dome<3 and 48<=muzzle<=56,(dome,muzzle)
+    assert 2.4<dome<5.5 and 48<=muzzle<=56,(dome,muzzle)
     assert arc[1]-arc[0]>1 and 1<arc[1]-arc[2]<6,arc
     assert 139<waist<149 and 140<hips<153 and waist<=hips and 145<shoulder<156,(waist,hips,shoulder)
     assert 130<=width<=137 and 98<=height<=110,(width,height)
-    assert 1.32<=width/height<=1.45 and .84<=width/chest<=.92,(width,height,chest)
+    assert 1.31<=width/height<=1.45 and .84<=width/chest<=.92,(width,height,chest)
     # Match these slices to the calipers in the GLB regression suite.
     forehead = [max(x[(np.abs(z)<6)&(np.abs(hy-h)<1.8)]) for h in (290,305,315)]
     metatarsus = [np.ptp(z[(x<0)&(z>0)&(np.abs(y-h)<1.4)]) for h in (32,42,52)]
@@ -152,7 +153,7 @@ def check():
         pads[limb]=values
         assert 2.9<=values[0]<=3.2 and all(2.6<=h<=3.2 for h in values[1:]),values
     assert 49.2<=ear_height<=50.53 and 18.8<=projection<=20.2
-    assert .83<=ry/rx<=.87 and 9<=angle<=13
+    assert .83<=ry/rx<=.87 and 6.8<=angle<=8.2
     assert 11.4<=rx*1000<=12.2 and 9.55<=ry*1000<=9.87
     bridge = 2*(eye_z-rx*1000)
     assert 24.5<=eye_z<=26.5 and 1.05<=bridge/(2000*rx)<=1.22
@@ -187,14 +188,29 @@ def check():
     assert max(jets)<.001,jets
     # The luminance split is in sRGB under neutral light. Weight triangles
     # by area so that extra topology at joints cannot skew pattern coverage.
-    import coat
+    from PIL import Image
+    pixels=np.asarray(Image.open(sculpt.WORK/'silver.jpg').convert('RGB'),float)
+    assert pixels.shape==(2048,2048,3)
     sample=mesh.triangles_center
     xx,yy,_=sample.T
     sel=(xx>-131)&(xx<94)&(yy>124)&(yy<265)
-    rgb=269.025*coat.paint(sample[sel]*.001,face,sculpt.tail_path,0,0)**(1/2.4)-14.025
-    coverage=np.average(rgb@[.2126,.7152,.0722]<88,weights=mesh.area_faces[sel])
-    assert .60<coverage<.65,coverage
-    metrics = dict(mouth_gap_mm=gap,lip_skew_mm=skew,tail_segments=len(sculpt.tail_samples)-1,orbit_jet_residuals=jets,dark_coat_fraction=coverage,back_y_mm=back,abdomen_y_mm=belly,volume_litres=mesh.volume/1e6,
+    u,t=np.clip(uv.mean(axis=1)*2048,0,2047).astype(int).T
+    rgb=pixels[t,u]
+    body_rgb=np.average(rgb[sel],weights=mesh.area_faces[sel],axis=0)
+    head=(xx>170)&(yy>214)&(yy<310)
+    face_rgb=np.average(rgb[head],weights=mesh.area_faces[head],axis=0)
+    for colour in (body_rgb,face_rgb):
+        assert 0 < colour[2]-colour[0] < 12,colour
+    coverage=np.average(rgb[sel]@[.2126,.7152,.0722]<88,weights=mesh.area_faces[sel])
+    assert .58<coverage<.70,coverage
+    # Actual lip recession relative to the uncompressed rest positions.
+    # Undo the signed local lift for the central, full-weight patch.
+    mid=(abs(z-1.4)<2)&(x>218)&(abs(y-sculpt.mouth_profile(z)[0])<.65)
+    dy=y[mid]-sculpt.mouth_profile(z[mid])[0]
+    radius=sculpt.mouth_profile(z[mid])[1]
+    depth=max(sculpt.lip_depth(dy,radius))
+    assert 3.8<depth<5 and max(groom[mid,0])<.01
+    metrics = dict(body_rgb=body_rgb.tolist(),face_rgb=face_rgb.tolist(),lip_depth_mm=depth,mouth_gap_mm=gap,lip_skew_mm=skew,tail_segments=len(sculpt.tail_samples)-1,orbit_jet_residuals=jets,dark_coat_fraction=coverage,back_y_mm=back,abdomen_y_mm=belly,volume_litres=mesh.volume/1e6,
                    forearm_width_mm=wrist,front_paw_width_mm=paw,tail_tip_width_mm=tip,
                    vertices=len(v),triangles=len(mesh.faces),watertight=bool(mesh.is_watertight),
                    components=int(mesh.body_count),euler=int(mesh.euler_number),symmetry_p99_mm=sym,

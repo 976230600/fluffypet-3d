@@ -1,5 +1,5 @@
 """A symmetric UV atlas with separate islands for the two sides.
-No reference imagery is used in the albedo, normal or roughness bake."""
+Optional masked photography supplies albedo, never geometry or lighting."""
 import sys
 from pathlib import Path
 import numpy as np
@@ -84,10 +84,23 @@ def lid_velvet(rgb,points,lids,face):
     tilt=face['eyeShapeL'][2]*face['eyeShapeL'][1]/face['eyeShapeL'][0]
     height=points[:,1]-face['eyeL'][1]-tilt*delta
     wash=upper*(.36+.37*outer)*(1-lids[:,2])*coat.ramp(.0001,.0068,height)
-    return coat.mix(rgb,[.69,.657,.61],wash)
+    return coat.mix(rgb,[.65,.66,.68],wash)
 
 
-def bake(v,tri,uv,face,tail,weight,phase,lids,flow):
+def root_colours(tri,uv,size):
+    """Transfer the final photographic albedo to Blender hair roots."""
+    pixels=np.asarray(Image.open(WORK/'silver.jpg').convert('RGB'))
+    xy=np.clip(uv.reshape(-1,2)*SIZE,0,SIZE-1).astype(int)
+    c=((pixels[xy[:,1],xy[:,0]]+14.025)/269.025)**2.4
+    # Average seam copies rather than selecting an arbitrary chart.
+    values=np.zeros((size,3))
+    np.add.at(values,tri.ravel(),c)
+    return (values/np.bincount(tri.ravel(),minlength=size)[:,None]).astype('f')
+
+
+def bake(v,tri,uv,face,tail,weight,phase,lids,flow,photos=None):
+    from photo_bake import Projection
+    project=Projection(photos) if photos else None
     # Rasterize triangle interiors at texel centres. The source signal
     # is the continuous fur field, never a blend of vertex colours.
     a,b,c=(uv*SIZE-.5).transpose(1,0,2)
@@ -129,7 +142,9 @@ def bake(v,tri,uv,face,tail,weight,phase,lids,flow):
         x,y,z=pts.T*1000
         brow=coat.ramp(263,278,y)*coat.ramp(163,203,x)*(1-coat.ramp(18,28,np.abs(z)))
         # Scattered silver guard hairs break up the charcoal forehead fork.
-        rgb=coat.mix(rgb,[.49,.46,.43],brow*.38*coat.ramp(.17,.85,fibre))
+        rgb=coat.mix(rgb,[.46,.47,.49],brow*.38*coat.ramp(.17,.85,fibre))
+        if project:
+            rgb=project.apply(pts,rgb,interp(lids),interp(weight))
         # Silver flecks in smoke, darker tips on silver. Avoid modulating
         # the optical margin or pushing shade values below zero.
         pepper=coat.ramp(.036,.31,rgb[:,1])*(1-coat.ramp(.49,.76,rgb[:,1]))
@@ -140,6 +155,7 @@ def bake(v,tri,uv,face,tail,weight,phase,lids,flow):
         normal[addr]=np.c_[127.5+23*fibre,127.5+14*speck,253.-fibre*fibre]
         rough[addr,1]=np.clip(203+18*fibre+6*speck-98*edge,0,255)
         valid[addr]=True
+    if project: project.report(WORK)
     nearest=distance_transform_edt(~valid.reshape(SIZE,SIZE),return_indices=True,return_distances=False)
     for name,arr in [('silver',canvas),('grain',normal),('rough',rough)]:
         image=arr.reshape(SIZE,SIZE,3)[tuple(nearest)]

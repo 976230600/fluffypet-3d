@@ -1,5 +1,5 @@
 """Ruirui, a classic silver tabby sculpt in millimetres. X points towards the nose.
-The volume is sampled from scratch. Neither a base mesh nor a scan is imported.
+The parametric volume may be conformed to an external head reconstruction.
 """
 from pathlib import Path
 import json
@@ -17,7 +17,7 @@ WEB = Path(__file__).resolve().parents[1] / 'public' / 'models'
 # fields. Translate the entire vault as one unit onto the thick ruff.
 HEAD_DROP = 22.
 BODY_DROP = 12.
-EYE_SLOPE = np.tan(np.deg2rad(12.4))
+EYE_SLOPE = np.tan(np.deg2rad(7.4))
 YAW = np.deg2rad(7.25)
 R, APEX, IRIS = 18.25, 218.35, 11.32
 FLOOR_OFFSET = .7
@@ -33,7 +33,7 @@ def lid_curve(c,s,p):
     # Relax the upper arch without moving either corner or the lower
     # lid. The cubic has zero first and second derivative at the join.
     drop=p['upperLidDrop']*np.maximum(s,0.)**3
-    return u,p['eyeRy']*scale*s+EYE_SLOPE*u-1.35*ease5(.4,1,-c)-.69*s*s-drop
+    return u,p['eyeRy']*scale*s+EYE_SLOPE*u-.94*ease5(.4,1,-c)-.69*s*s-drop
 
 def orbital_field(u,v,p):
     """Signed radial distance and skin height relative to the globe.
@@ -47,7 +47,7 @@ def orbital_field(u,v,p):
     for _ in range(7):
         s2=np.maximum(0.,1-c*c)
         drop=p['upperLidDrop']*np.where(b>0,s2**1.5,0.)
-        b=(v-EYE_SLOPE*u+1.35*ease5(.4,1,-c)+.69*s2+drop)/p['eyeRy']
+        b=(v-EYE_SLOPE*u+.94*ease5(.4,1,-c)+.69*s2+drop)/p['eyeRy']
         radial=np.maximum(1.e-6,np.hypot(a,b))
         c=a/radial
     h,k=lid_curve(c,b/radial,p)
@@ -76,10 +76,13 @@ tail_spline=CubicSpline(np.arange(7),tail_path,bc_type='natural')
 tail_samples=tail_spline(np.linspace(0.,6.,49))
 
 def mouth_offset(z):
-    return .78*np.tanh(z/4.6)*(1-smooth(13.,24.,np.abs(z)))
+    return 1.61*np.tanh(z/4.35)*(1-smooth(13.,24.,np.abs(z)))
 
 def mouth_profile(z):
-    return lip_height(np.abs(z))-HEAD_DROP+mouth_offset(z),1.125*(1-smooth(1.,13.,np.abs(z-.65)))
+    return lip_height(np.abs(z))-HEAD_DROP+mouth_offset(z),1.96*(1-smooth(.25,15.,np.abs(z-1.4)))
+
+def lip_depth(h,r):
+    return 2.04*r*np.exp(-(h/(.81+.60*r))**4)+.52*np.exp(-(h/2.65)**2)
 
 def sculpt_lips(v):
     """Depress the mouth opening inside a single closed volume."""
@@ -88,7 +91,7 @@ def sculpt_lips(v):
     h=y-lip_height(np.abs(z))+HEAD_DROP
     weight=smooth(205,222,x)*(1-smooth(4.,12.,np.abs(h)))*(1-smooth(18.,24.,np.abs(z)))
     y+=weight*mouth_offset(z)
-    x-=weight*(1.48*r*np.exp(-(h/1.24)**4)+.38*np.exp(-(h/2.4)**2))
+    x-=weight*lip_depth(h,r)
 
 
 def smooth(a,b,x):
@@ -153,12 +156,12 @@ def head(x,y,z,p):
     # Distinct occiput, paired parietal wings and short frontal plate.
     # The forehead rolls back over a low crown. Orbital relief is
     # separate from the vault so it cannot inflate the whole forehead.
-    skull=e(163,277,0,49,45,56)
-    parietal=e(163,283,24,41,37,32)
+    skull=e(163,277,0,49,48.8,56)
+    parietal=e(163,281,23,41,36,32)
     d=join(skull,parietal,14.)
     d=join(d,e(186,282,0,29,35.5,44.5),12.)
     d=join(d,e(170,266,30,42,38,34.9),17.)
-    d=join(d,e(176,251,28.5,35,24,32),12.)
+    d=join(d,e(176,253,28.5,35,22,32),12.)
     d=join(d,e(195,267,30,20.2,18,22),10.)
     d=join(d,e(195.2,287.,22,24.1,20.,26),11.)
     d=join(d,e(198,284,0,17,19,17),9.)
@@ -173,7 +176,7 @@ def head(x,y,z,p):
         -1.25*np.exp(-((u-10)/13.)**2-((v+12)/8.6)**2)
         -.44*np.exp(-(u/21.)**2-((v-12.)/11.)**2))
     # Broad, soft mandibular shelf meeting the chin below the whiskers.
-    d = join(d,e(181,247,24,28,20,26),14.)
+    d = join(d,e(181,250,20,28,19,25),14.)
     d = join(d,e(202.9,p['jawY'],0,21.,13.4,p['jaw']),12.)
     # The nasal bones form a low wedge to the wide planum. The
     # whisker cushions sit on the maxilla, split by the philtrum.

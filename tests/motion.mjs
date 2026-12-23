@@ -137,7 +137,7 @@ test('Ruirui is one closed adult surface with rigid, symmetric eyes and attached
   assert.ok(ry/rx>=.83 && ry/rx<=.87)
   const degrees=Math.atan(tilt*ry/rx)*180/Math.PI
   console.log({degrees,front,rear})
-  assert.ok(degrees>=9 && degrees<=13)
+  assert.ok(degrees>=6.8 && degrees<=8.2)
   assert.ok(front<.175,'Shoulder should not project beyond the forelegs')
   const spacing = (face.eyeL[2]-face.eyeR[2])/faceWidth
   assert.ok(spacing > .36 && spacing < .39)
@@ -840,7 +840,7 @@ test('Ruirui has a domed crown, full jowls, a broad rib cage and rounded hips', 
   const half=h=>extent(2,(x,y)=>x>.141 && Math.abs(y-h)<.0018)
   const cheek=half(.240), chin=half(.223), temple=half(.268)
   const muzzle=extent(2,(x,y)=>x>s.face.nose[0]-.0127 && y>.221 && y<.241)
-  assert.ok(arch>.4 && arch<3 && muzzle>=24 && muzzle<=28)
+  assert.ok(arch>2.4 && arch<5.5 && muzzle>=24 && muzzle<=28)
   assert.ok(cheek>=65 && cheek<=68 && chin>62 && cheek-chin>1.5 && cheek-temple>1 && cheek-temple<7)
   const eyeLine=half(s.face.eyeL[1])
   // The broadest part sits below the eye, with a smooth return into
@@ -1171,8 +1171,8 @@ test('Both corneas sit below the supraorbital arch and the lids slide on their c
   const {face,lids}=s
   assert.equal(s.eyes.length,2)
   assert.ok(face.lidCoverage>=.10 && face.lidCoverage<=.13)
-  assert.ok(face.upperLidDrop>=.0009 && face.upperLidDrop<=.0012)
-  assert.ok(face.pinna[2]>=20.5 && face.pinna[2]<=21.1)
+  assert.ok(face.upperLidDrop>=.0007 && face.upperLidDrop<=.00085)
+  assert.ok(face.pinna[2]>=25 && face.pinna[2]<=27)
   for(const [j,layers] of s.eyes.entries()){
     const origin=j?face.eyeR:face.eyeL,side=j?-1:1
     const [inner,dome]=layers.map(g=>g.getAttribute('position'))
@@ -1197,7 +1197,7 @@ test('Both corneas sit below the supraorbital arch and the lids slide on their c
     const axis=margins.filter(([u])=>Math.abs(u)<.00035).map(([,v])=>v)
     const drop=.00907-Math.max(...axis)
     const cover=(face.irisRadius-Math.max(...margins.map(p=>p[1])))/(2*face.irisRadius)
-    assert.ok(drop>=.0009 && drop<=.0012 && Math.abs(Math.min(...axis)+.01045)<.00012)
+    assert.ok(drop>=.00068 && drop<=.0009 && Math.abs(Math.min(...axis)+.01045)<.00012)
     assert.ok(cover>=.10 && cover<=.13 && Math.abs(cover-face.lidCoverage)<.001)
     for(const [u,v,h,blink,smile] of margins){
       const sag=y=>Math.sqrt(face.globeRadius**2-u*u-y*y)-face.globeRadius
@@ -1302,6 +1302,22 @@ test('Elbows, wrists, knees and hocks stay flexed on the flank and on the back',
   assert.ok(angles.every(a=>a>30 && a<160))
 })
 
+test('The silver portrait uses a sage iris, umber nose and a path-free embedded atlas',async()=>{
+  const {morph}=PRESET_PETS.find(p=>p.id==='ruirui')
+  assert.equal(morph.eyeColor,'#91ab80')
+  assert.equal(morph.noseColor,'#7d5146')
+  const blob=await readFile(new URL('../public/models/dango.glb',import.meta.url))
+  const header=blob.toString('utf8',20,20+blob.readUInt32LE(12))
+  const doc=JSON.parse(header)
+  assert.equal(doc.images.length,3)
+  for (const image of doc.images) {
+    assert.equal(image.uri,undefined)
+    assert.equal(image.mimeType,'image/jpeg')
+    assert.ok(Number.isInteger(image.bufferView))
+  }
+  assert.doesNotMatch(header,/file:|agent-session-attachments|[a-z]:[\\/]/i)
+})
+
 test('The compact web mesh preserves a localized lip opening and the closed body volume',async()=>{
   const blob=await readFile(new URL('../public/models/dango.glb',import.meta.url))
   const json=JSON.parse(blob.toString('utf8',20,20+blob.readUInt32LE(12)))
@@ -1325,11 +1341,11 @@ test('The compact web mesh preserves a localized lip opening and the closed body
   assert.ok(volume>=6.7 && volume<=7.3)
   const depth=(y,z)=>sectionAt(s,new Vector3(.30,y*.001,z*.001),new Vector3(-1,0,0),'x')[1]*1000
   const profile=z=>Array.from({length:81},(_,i)=>[220+i*.1,depth(220+i*.1,z)])
-  const trench=z=>profile(z).filter(([h])=>h>=221 && h<225).sort((a,b)=>a[1]-b[1])[0][0]
+  const trench=z=>profile(z).filter(([h])=>h>=220 && h<226).sort((a,b)=>a[1]-b[1])[0][0]
   const skew=trench(7)-trench(-7)
   const centre=profile(0).filter(([h])=>h>=223 && h<=226).sort((a,b)=>a[1]-b[1])[0]
   console.log({volume,skew,centre,bytes:blob.length})
-  assert.ok(skew>1 && skew<2.1 && depth(centre[0]-1.7,0)>centre[1]+.7 && depth(centre[0]+1.7,0)>centre[1]+.7)
+  assert.ok(skew>=2.5 && skew<=3.5 && depth(centre[0]-2.7,0)>centre[1]+3 && depth(centre[0]+2.7,0)>centre[1]+3)
 })
 
 test('Shoulders and outer thighs swing above the knees as weight shifts across the pelvis',async()=>{

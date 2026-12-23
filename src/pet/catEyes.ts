@@ -9,7 +9,7 @@ export const upperLidGLSL = `
 float upperTravel(float amount,float lateral) {
   float t=clamp(lateral/.006,0.,1.);
   float wing=t*t*t*(10.+t*(6.*t-15.));
-  return amount*(1.-.68*wing*(1.-smoothstep(.079,.224,amount)));
+  return amount*(1.-.21*wing*(1.-smoothstep(.079,.224,amount)));
 }
 `
 
@@ -68,13 +68,13 @@ void main(){
   float iris=pow(abs(p.x/uPupilWidth),1.49+.66*uPupilWidth)+pow(abs((p.y+.025)/(.517+.31*uPupilWidth)),2.04);
   float amber=exp(-pow(abs((sqrt(iris)-1.13-.038*f)/.17),2.));
   vec3 colour=mix(uEyeColor*vec3(1.05,1.,.96),uEyeColor*vec3(.46,.58,.55),smoothstep(.36,.94,r));
-  colour=mix(colour,vec3(.345,.31,.159),.47*amber);
+  colour=mix(colour,vec3(.327,.34,.212),.37*amber);
   colour*=.79+.099*f+.066*sin(angle*33.-r*7.);
   colour=mix(colour,vec3(.018,.024,.014),smoothstep(.816,.988,r));
   float x=clamp(uSide*vOptic.x/.0115,-1.,1.);
   float arch=pow(max(0.,1.-x*x),.5)*(1.-.037*x*x);
   float closed=upperTravel(smoothstep(0.,.93,max(uBlink,uHappySquint)),uSide*vOptic.x);
-  float margin=.00253*x+.00976*arch-(.00069+uUpperLidDrop*arch)*arch*arch-.00135*smoothstep(.4,1.,-x);
+  float margin=.001494*x+.00976*arch-(.00069+uUpperLidDrop*arch)*arch*arch-.00094*smoothstep(.4,1.,-x);
   float gap=mix(margin,.00068*x+(.00088+.00204*uHappySquint)*(1.-x*x)-.0003,closed)-vOptic.y;
   float shade=smoothstep(.0001,.0081,gap);
   float lunar=exp(-89.*pow(abs(length(p+vec2(.095,.025))-.712),2.))*smoothstep(.16,.66,-p.y-.31*p.x);
