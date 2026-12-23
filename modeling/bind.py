@@ -23,7 +23,7 @@ def anchors(p):
         for column in range(4):
             z=7.8+4.22*column+.87*row+.32*np.sin(3.6*column+row)
             y=254.1-3.29*row+.17*(z-9)+.016*(z-13)**2+.23*np.cos(column+row)
-            x=brentq(lambda u:head(u,y+.7,z,p),201.,241.)
+            x=brentq(lambda u:head(u,y+.7,z,p),197.,241.)
             roots.append(mm(x,y,z))
     shape = [p['eyeRx']*.001,p['eyeRy']*.001,EYE_SLOPE*p['eyeRx']/p['eyeRy']]
     face = dict(eyeL=eye(1),eyeR=eye(-1),eyeShapeL=shape,eyeShapeR=shape,eyeRadius=shape[0],
@@ -52,9 +52,12 @@ def paint(m,p):
     # Blend along the oblique cervical axis instead of selecting the
     # larger of two field weights at the throat (a visible crease in loaf).
     cervical = y+np.clip((x-138)*.52,-43,32)
-    neck = smooth(164,254,cervical)*smooth(47,115,x)
-    vault = smooth(203,292,cervical)*smooth(73,127,x)
-    face = smooth(158,193,x)*smooth(199,231,y)
+    neck = smooth(119,286,cervical)*smooth(45,128,x)
+    # Give the nape a longer ramp along X. Otherwise the back of the
+    # skull takes over the shoulder too quickly as the head lowers.
+    nape = smooth(244,302,y)
+    vault = smooth(153,338,cervical)*smooth(68,139+25*nape,x)
+    face = smooth(149,188,x)*smooth(175,238,y)
     skull = vault+(1-vault)*face
     w[:,:3]*=((1-neck)*(1-skull))[:,None]
     w[:,3]=neck*(1-skull)
@@ -64,7 +67,7 @@ def paint(m,p):
     w[:,4]-=w[:,5]
     w[:,6]=ear*(z>0)
     w[:,7]=ear*(z<0)
-    leg=smooth(-24,28,trunkD-legD)*(1-smooth(139,207,y))
+    leg=smooth(-24,28,trunkD-legD)*(1-smooth(131,192,y))
     leg=np.maximum(leg,1-smooth(70,100,y))
     # Keep the axillary fold on the ribcage. Bone influence spreads
     # across the upper arm without dragging the medial belly into the elbow.
@@ -113,19 +116,20 @@ def groom(m,p,tailW,seg,skull,ear):
     eyeV=(y-p['eyeY']-EYE_SLOPE*(az-p['eyeSep']))/p['eyeRy']
     eyeD=np.hypot(eyeU,eyeV)
     eye=(1-smooth(.82,1.15,eyeD))*smooth(190,205,x)
-    nose=(1-smooth(.83,1.25,np.hypot(z/9,(y-p['noseY'])/5.7)))*smooth(227,234,x)
-    lip=(1-smooth(.26,2.4,np.abs(y-lip_height(az))))*(1-smooth(7.,15.5,az))*smooth(212,224,x)
+    nose=(1-smooth(.83,1.25,np.hypot(z/9,(y-p['noseY'])/5.7)))*smooth(222,229,x)
+    lip=(1-smooth(.26,2.4,np.abs(y-lip_height(az))))*(1-smooth(7.,15.5,az))*smooth(208,220,x)
     bare=np.maximum(nose,lip)
     foot=1-smooth(14,42,y)
     chest=np.exp(-((x-135)/45)**2-((y-173)/61)**2)
-    length=1.0+.13*chest-.51*(1-smooth(65,135,y))-.135*foot
+    length=.94+.15*chest-.39*(1-smooth(65,135,y))-.135*foot
     # The short central face opens into long swept cheek and neck hairs.
     face=smooth(173,210,x)*(1-smooth(33,53,az))
     ruff=smooth(35,59,az)*(1-smooth(270,312,y))
     collar=(1-smooth(239,267,y))*(1-smooth(171,199,x))
-    length+=(np.minimum(.90,.405-.104*face+.42*ruff+.38*collar)-length)*skull
+    length+=(np.minimum(.90,.405-.104*face+.405*ruff+.38*collar)-length)*skull
     # Lay the short flank of the cheek smoothly below the orbital rim.
     length-=.087*skull*smooth(34,49,az)*smooth(169,203,x)*np.exp(-((y-268)/16.)**2)
+    length+=.112*smooth(190,209,x)*np.exp(-((eyeV-1.1)/.32)**2-eyeU**2)
     length=length*(1-ear)+(.235+.22*smooth(338,347,y))*ear
     # Gentle temple fringe through the transition from ruff to ear hair.
     length+=.095*skull*smooth(42,54,az)*np.exp(-((y-296)/12)**2)
@@ -136,8 +140,8 @@ def groom(m,p,tailW,seg,skull,ear):
     opening=(1-smooth(.78,1.,np.abs(t)))*smooth(.08,.3,h)*(1-smooth(.53,.86,h))
     source=smooth(.02,.51,m.vertex_normals[:,0])*smooth(137,149,x)*(1-smooth(172,184,x))
     tuft=opening*source*(.39+.61*smooth(.21,.77,np.abs(t)))
-    length+=tuft*.87
-    length=(length*(1-tailW)+.94*tailW)*np.clip(1-bare*1.16,0,1)
+    length+=tuft*.98
+    length=(length*(1-tailW)+1.03*tailW)*np.clip(1-bare*1.16,0,1)
     # W is regional. At the sole it carries the same pad coordinates
     # used in the sculpt, with the uncovered channels left furred.
     _,pad=pad_profile(x,z,p)
@@ -185,8 +189,8 @@ def pack(arrays,extras):
         if key=='POSITION': item.update(min=raw.min(axis=0).tolist(),max=raw.max(axis=0).tolist())
         access.append(item)
     attr={k:i for i,k in enumerate(arrays) if k!='index'}
-    doc=dict(asset=dict(version='2.0',generator='Dango implicit sculpt'),scene=0,
-             scenes=[dict(nodes=[0])],nodes=[dict(mesh=0,name='Dango')],
+    doc=dict(asset=dict(version='2.0',generator='Ruirui implicit sculpt'),scene=0,
+             scenes=[dict(nodes=[0])],nodes=[dict(mesh=0,name='Ruirui')],
              meshes=[dict(primitives=[dict(attributes=attr,indices=len(access)-1,extras=extras)])],
              buffers=[dict(byteLength=len(data))],bufferViews=views,accessors=access)
     meta=json.dumps(doc,separators=(',',':')).encode()
@@ -205,9 +209,11 @@ if __name__=='__main__':
     tri=np.array(m.faces,dtype='H')
     uv=np.clip(np.stack([(xyz[:,0]+.30)/.55,xyz[:,1]/.44],axis=1),.01,.99).astype('f')
     WORK.mkdir(parents=True,exist_ok=True)
-    np.savez(WORK/'Dango.npz',points=xyz,tri=tri,bones=ind,weights=val,rig=json.dumps(rig),face=json.dumps(face),grain=grain,params=params)
+    import coat
+    pigment=coat.paint(xyz,face,tail_path,regions[0],regions[1])
+    np.savez(WORK/'Dango.npz',pigment=pigment,points=xyz,tri=tri,bones=ind,weights=val,rig=json.dumps(rig),face=json.dumps(face),grain=grain,params=params)
     attrs=dict(POSITION=xyz,NORMAL=np.array(m.vertex_normals,dtype='f'),TEXCOORD_0=uv,
                _BONES=ind.astype('B'),_WEIGHTS=val.astype('f'),_GROOM=grain.astype('f'),
-               _MASKS=params.astype('f'),index=tri.flatten())
+               _TABBY=pigment,_MASKS=params.astype('f'),index=tri.flatten())
     (WEB/'dango.glb').write_bytes(pack(attrs,dict(rig=rig,face=face)))
     print('Baked',len(tri),'triangles',flush=True)

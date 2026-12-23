@@ -1,4 +1,4 @@
-"""Dango, a symmetric adult cat sculpt in millimetres. X points towards the nose.
+"""Ruirui, a classic silver tabby sculpt in millimetres. X points towards the nose.
 The volume is sampled from scratch. Neither a base mesh nor a scan is imported.
 """
 from pathlib import Path
@@ -17,30 +17,19 @@ initial = dict(width=55., crown=47., depth=51., cheek=7., cheekY=266., jaw=20.,
                jawY=240., whisker=17., lipX=217., noseX=242., noseY=256.,
                eyeSep=24., eyeY=278., eyeRx=11., eyeRy=9.4, earGap=36., earSpread=14.,
                earEnd=353., earBase=22., earCup=8.,
-               # Body controls in millimetres, shared with the rig.
-               neck=42.653680619675875,
-               ruff=60.87563096610817,
-               hip=58.78704938768715,
-               rib=60.40149016666695,
-               belly=67.74112999104833,
-               thigh=23.14468901734081,
-               arm=18.039339409938485,
-               wrist=14.519180177609016,
-               thighZ=35.20898674880086,
-               paw=17.228896349579596,
-               foot=19.05471045727368,
-               ankle=12.786024938949078,
-               tail=15.740840871690066,
-               legZ=33.82228787648605)
-EYE_SLOPE = np.tan(np.deg2rad(9.85))
+               # Broader shoulders and metatarsals, defined in mm.
+               neck=46.4, ruff=65., hip=64.4, rib=67.5, belly=69.2,
+               thigh=26.5, arm=19.7, wrist=16.1, thighZ=36.4,
+               paw=19.75, foot=20.2, ankle=14.85, tail=17.3, legZ=34.8)
+EYE_SLOPE = np.tan(np.deg2rad(6.3))
 EAR_X, EAR_Y = 153., 300.
 LID_MM = 1.46
-LID_CREST = .902
+LID_CREST = .796
 
 def lid_margin(t):
     corner = smooth(.46,1.,-t)
-    arch = np.maximum(0,1-t*t)**.684*(1-.165*corner)
-    return LID_CREST*arch*(1-.148*t)-.088*corner
+    arch = np.maximum(0,1-t*t)**.539*(1-.12*corner)
+    return LID_CREST*arch*(1-.094*t)-.082*corner
 tail_path = np.array([[-159,208,0],[-204,222,0],[-244,249,0],[-271,290,0],
                       [-278,339,0],[-268,387,0],[-238,425,0]],float)
 
@@ -67,7 +56,7 @@ def ear_frame(x,y,z,p):
     h = np.clip((y-EAR_Y)/(p['earEnd']-EAR_Y),0,1)
     seat = 1-smooth(271,310,y)
     v = z-p['earGap']-p['earSpread']*h+15*seat
-    w = 2.35+(p['earBase']-2.35)*(1-h**.96)
+    w = 3.8+(p['earBase']-3.8)*(1-h**.96)
     u = x-EAR_X-5.8*h+.81*v-5*seat
     return h,u,v,w
 
@@ -80,14 +69,14 @@ def pinna(x,y,z,p):
     # Swept, cupped plate with a soft rolled lip. Shape the two surfaces
     # together, so the thin distal wall never perforates at the apex.
     mid = depth*(rim-.57) + 1.6*pocket
-    thickness = 2.1+2.24*(1-h)+1.45*rim*(1-h)
+    thickness = 2.56+2.1*(1-h)+1.45*rim*(1-h)
     # Add substance behind the lower concha only. Keeping the front
     # fixed preserves the rolled free rim and the opening for the tuft.
     backing = 5.2*(1-smooth(.08,.85,h))*(1-smooth(.24,1.,np.abs(t)))
     sheet = np.abs(u-mid+.5*backing)-thickness-.5*backing
     side = np.abs(v)-w-1.25*pocket
     cap = np.maximum(y-p['earEnd'],273-y)
-    outside = -join(-side,-cap,9.6)
+    outside = -join(-side,-cap,11.7)
     leaf = -join(-sheet,-outside,5.2)
     # The auricular muscles close the back of the cup into the temple.
     # Keep a broad footprint at the root and a thin free leading edge.
@@ -102,32 +91,32 @@ def head(x,y,z,p,lid_mm=LID_MM):
     e = lambda *args:ball(x,y,z,*args)
     # A single oval vault. The zygomatic flare falls away on both
     # sides of its apex above a rounded chin.
-    flare = p['cheek']*np.exp(-((y-p['cheekY'])/30.)**2-((x-171)/37.)**2)
-    width = p['width']+flare-2.9*(1-smooth(230,255,y))
+    flare = p['cheek']*np.exp(-((y-p['cheekY'])/31.)**2-((x-172)/40.)**2)
+    width = p['width']+flare-1.35*(1-smooth(229,253,y))
     # Recede the brow into a sloped frontal vault. The centreline
     # starts receding first, leaving the lateral eyelid roll intact.
-    setback = 7.8*smooth(282+10*smooth(4,17,z),324,y)*smooth(165,204,x)
+    setback = 6.2*smooth(282+10*smooth(4,17,z),324,y)*smooth(165,204,x)
     # Lower only the crown, keeping the throat and adult neck in place.
     vault_y = y+(50.06-p['crown'])*smooth(279,323,y)
     d = ball(x+setback,vault_y,z,169,276,0,p['depth'],50.06,p['width'])
     d -= smooth(18,54,z)*(width-p['width'])
     # Unify the orbital and malar contours in oblique projection.
-    d += 1.1*smooth(36,50,z)*np.exp(-((x-203)/16.)**2-((y-270)/17.)**2)
+    d += 0.76*smooth(36,50,z)*np.exp(-((x-203)/16.)**2-((y-270)/17.)**2)
     # Paired orbital cushions face forward above a small suborbital hollow.
     d -= smooth(181,205,x)*(3.8*np.exp(-((z-35)/16.5)**2-((y-281)/20.)**2)
             -0.7*np.exp(-((z-27)/10.)**2-((y-263)/6.5)**2))
-    d = join(d,e(205,p['jawY'],0,19.7,11.25,p['jaw']),7.8)
+    d = join(d,e(202,p['jawY'],0,19.7,11.25,p['jaw']),7.8)
     # Shallow stop at the glabella. The short bridge springs from
     # below the stop, with two overlapping but distinct whisker pads.
-    d += 2.10*np.exp(-((y-280)/8.4)**2-(z/11.8)**2)*smooth(203,216,x)
-    d = join(d,tube(x,y,z*.74,(205,276,0),(p['noseX']-8,p['noseY'],0),8.55,7.35),8.)
+    d += 1.84*np.exp(-((y-280)/8.4)**2-(z/11.8)**2)*smooth(203,216,x)
+    d = join(d,tube(x,y,z*.74,(205,276,0),(p['noseX']-8,p['noseY'],0),8.55,6.85),8.)
     d = join(d,e(p['lipX'],252.3,11.3,14.35,11.4,p['whisker']),7.1)
     # A wide planum rolls down from a straight upper edge into a
     # central tip. Its alar wings and the philtrum are sculpted in relief.
     d = join(d,e(p['noseX']-4.6,p['noseY']+.75,0,4.7,4.22,8.15),3.7)
-    d = join(d,e(212,241.4,0,13.8,9.25,15.2),5.)
-    d += smooth(228,236,x)*.85*np.exp(-((z-5.1)/1.48)**2-((y-260-.4*(z-5))/1.06)**2)
-    d += smooth(214,226,x)*(1.27*np.exp(-(z/2.26)**2-((y-251.9)/5.3)**2)
+    d = join(d,e(209,241.4,0,13.6,9.25,15.2),5.)
+    d += smooth(223,231,x)*.85*np.exp(-((z-5.1)/1.48)**2-((y-260-.4*(z-5))/1.06)**2)
+    d += smooth(211,222,x)*(1.27*np.exp(-(z/2.26)**2-((y-251.9)/5.3)**2)
         + .73*np.exp(-((y-.7-lip_height(z))/1.62)**2)*(1-smooth(8,16,z)))
     # The relaxed lid hangs in front of a shallow corneal cap. Its
     # orbital cushion dissipates before the bridge and the cheekbone.
@@ -137,17 +126,20 @@ def head(x,y,z,p,lid_mm=LID_MM):
     arch = np.exp(-((v-10.85)/7.8)**2-(u/20)**2)*smooth(3,15,z)
     cap = np.exp(-.91*t*t-(v/(1.09*p['eyeRy']))**2)
     margin = p['eyeRy']*lid_margin(t)
-    fold = np.exp(-((v-margin-1.95)/3.25)**2)*(1-smooth(.61,1.21,np.abs(t)))
+    fold = np.exp(-((v-margin-2.32)/3.12)**2)*(1-smooth(.61,1.21,np.abs(t)))
     # A small orbital yaw correction pivots about the corneal apex.
     # Carry it through the lid margin, so the brow still covers the eye.
-    orbit = -.010*u*np.exp(-(u/16.)**2-((v-4.)/18.)**2)*smooth(3,12,z)
+    orbit = -.025*u*np.exp(-(u/16.)**2-((v-4.)/18.)**2)*smooth(3,12,z)
     lower = 1.55*np.exp(-((v+9.4)/4.6)**2-(u/14.8)**2)
-    d -= smooth(185,203,x)*((3.70+.66*t+.99*smooth(.26,.68,t))*arch+.67*cap+lid_mm*fold+orbit+lower)
+    # Recess the whole orbit, not just the pupil. Fade into the
+    # zygoma and the nasal bridge without forming a circular groove.
+    socket = 1.33*np.exp(-(u/18.5)**2-((v-4.)/17.5)**2)*smooth(3,13,z)
+    d -= smooth(185,203,x)*((3.31+.53*t+.25*smooth(.26,.68,t))*arch+.34*cap+lid_mm*fold+orbit+lower-socket)
     return join(d,pinna(x,y,z,p),8.5)
 
 def trunk(x,y,z,p):
     e = lambda *args:ball(x,y,z,*args)
-    waist = p['rib'] - 5.3*np.exp(-((x+29)/47.)**2)
+    waist = p['rib'] - 2.35*np.exp(-((x+29)/47.)**2)
     d = ball(x,y,z,6,179,0,147,p['belly'],p['rib']) + (p['rib']-waist)*smooth(16,53,z)
     d = join(d,e(-103,183,0,72,76,p['hip']),24)
     # The shoulder tapers forward and down to the sternum. A longer
@@ -173,7 +165,7 @@ def pad_profile(x,z,p):
     toe = np.minimum(((u-13.6)/4.9)**2+((v-4.45)/3.52)**2,
                      ((u-8.3)/4.52)**2+((v-12.)/3.42)**2)
     q = np.maximum(0,np.minimum(palm,toe))
-    bed = 3.21-.74*smooth(2.,6.5,u)
+    bed = 3.12-.54*smooth(2.,6.5,u)
     # Curved perimeter rising into the heel and sides. Place the onset
     # beyond the lobes, retaining a continuous channel around the pad.
     radial = np.hypot((u+3.)/p['foot'],v/p['paw'])
@@ -202,7 +194,7 @@ def limbs(x,y,z,p):
     pz = np.abs(z-np.where(x>0,f,a))
     foot = ball(px,y,pz,-3,13,0,p['foot'],15,p['paw'])
     for j,l in [(4.45,13.6),(12.,8.3)]:
-        foot = join(foot,ball(px,y,pz,l,11.3,j,10.5,12.9,5.45),1.6)
+        foot = join(foot,ball(px,y,pz,l,11.6,j,11.5,13.4,6.4),1.6)
     leg = join(leg,foot,7)
     # Locally sculpt the underside. Gaps lie above the contact points.
     floor,pad = pad_profile(x,z,p)
@@ -213,7 +205,7 @@ def tail(x,y,z,p):
     d = 1e5
     for j,(a,b) in enumerate(zip(tail_path,tail_path[1:])):
         rad = p['tail']
-        d = join(d,tube(x,y,z,a,b,rad-j*.71+(2.8 if j==0 else 0),rad-(j+1)*.71),6.)
+        d = join(d,tube(x,y,z,a,b,rad-j*.40+(2.8 if j==0 else 0),rad-(j+1)*.40),6.)
     return d
 
 def field(x,y,z,p):
@@ -242,10 +234,18 @@ def volume(p,step):
     points,tris,_,_ = marching_cubes(grid,0,spacing=(step,)*3,gradient_direction='ascent',allow_degenerate=False)
     return points+lo,tris.copy()
 
-def refine_soles(mesh):
+def refine_edges(mesh, soles=False):
     """Bisect shared plantar edges, including their transition triangles."""
     edges=mesh.edges_unique
-    selected=np.all(mesh.vertices[edges,1]<6.6,axis=1)
+    if soles:
+        selected=np.all(mesh.vertices[edges,1]<6.6,axis=1)
+    else:
+        # Long forearm edges would bridge the elbow during a deep stretch.
+        x,y,z=mesh.vertices[edges].mean(axis=1).T
+        lengths=np.linalg.norm(mesh.vertices[edges[:,0]]-mesh.vertices[edges[:,1]],axis=1)
+        selected=(x>13)&(x<171)&(y>18)&(y<178)&(lengths>10.)
+        # Preserve the narrow silver channels between the brow stripes.
+        selected |= (x>173)&(y>286)&(np.abs(z)<32)&(lengths>1.98)
     mid=np.full(len(edges),-1,dtype=np.int64)
     mid[selected]=len(mesh.vertices)+np.arange(selected.sum())
     v=np.vstack([mesh.vertices,mesh.vertices[edges[selected]].mean(axis=1)])
@@ -262,7 +262,12 @@ def refine_soles(mesh):
         if count==1:
             result.extend([(a,ab,c),(ab,b,c)])
         elif count==2:
-            result.extend([(a,ab,c),(ab,bc,c),(ab,b,bc)])
+            # The mirror reverses winding. Choose the same physical
+            # diagonal on both sides before the next refinement pass.
+            if v[a,2]+v[b,2]+v[c,2] >= 0:
+                result.extend([(a,ab,c),(ab,bc,c),(ab,b,bc)])
+            else:
+                result.extend([(a,ab,bc),(a,bc,c),(ab,b,bc)])
         else:
             result.extend([(a,ab,ca),(ab,b,bc),(ca,bc,c),(ab,bc,ca)])
     return trimesh.Trimesh(v,np.vstack([faces[~split],result]),process=False)
@@ -294,7 +299,8 @@ def mesh(p,step=1.7,faces=54500):
     assert m.body_count==1 and m.euler_number==2, (m.body_count,m.euler_number)
     # One pass of Taubin smoothing after edge collapse.
     trimesh.smoothing.filter_taubin(m,lamb=0.45,nu=0.47,iterations=4)
-    m=refine_soles(m)
+    m=refine_edges(m,soles=True)
+    for _ in range(3): m=refine_edges(m)
     assert m.is_volume and m.euler_number==2 and m.body_count==1
     m.vertices[:,1] -= .7
     x,y,z = m.vertices.T

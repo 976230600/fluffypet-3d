@@ -78,7 +78,7 @@ class FluffyPetApp {
 
   // Pose & Animation state
   private activePose: PoseId = 'sit'
-  private poseWeights: [number, number, number, number] = [1, 0, 0, 0] // sit, loaf, walk, stand
+  private poseWeights: [number, number, number, number] = [1, 0, 0, 0] // sit, sleep, walk, stand
   private poseVelocity = [0, 0, 0, 0]
   private targetWeights: [number, number, number, number] = [1, 0, 0, 0]
   private activeDance: DanceId = 'bop'
@@ -507,6 +507,10 @@ class FluffyPetApp {
 
     bgSlider.addEventListener('input', () => runPreviewAnalysis(false))
 
+    document.querySelectorAll<HTMLButtonElement>('#sleep-style-group button').forEach(b => {
+      b.addEventListener('click', () => this.syncStudioSegButtons('sleep-style-group', 'sleep', b.dataset.sleep!))
+    })
+
     document.querySelectorAll<HTMLButtonElement>('#ear-style-group button').forEach(b => {
       b.addEventListener('click', () => {
         this.studioEarStyle = b.dataset.ear as EarStyle
@@ -544,6 +548,7 @@ class FluffyPetApp {
         const { profile } = buildCustomPetProfile({
           name: nameInput.value.trim() || (this.i18n.lang === 'zh' ? '小乖' : 'Buddy'),
           earStyle: this.studioEarStyle,
+          sleepStyle: document.querySelector<HTMLButtonElement>('#sleep-style-group [aria-pressed=true]')?.dataset.sleep as PetProfile['morph']['sleepStyle'],
           facing: this.studioFacing,
           furLength: parseFloat(fluffSlider.value),
           chonkiness: parseFloat(chonkSlider.value),
@@ -664,9 +669,9 @@ class FluffyPetApp {
       this.dances.setActive(false)
       this.sound.stopMusic()
       this.reactions.state.roll.wake()
-      const map: Record<'sit' | 'loaf' | 'walk' | 'stand', [number, number, number, number]> = {
+      const map: Record<'sit' | 'sleep' | 'walk' | 'stand', [number, number, number, number]> = {
         sit: [1, 0, 0, 0],
-        loaf: [0, 1, 0, 0],
+        sleep: [0, 1, 0, 0],
         walk: [0, 0, 1, 0],
         stand: [0, 0, 0, 1]
       }
@@ -840,9 +845,9 @@ class FluffyPetApp {
     // Keyboard shortcuts matching & extending Niannian
     window.addEventListener('keydown', e => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.key === '1') this.setPose('sit')
-      else if (e.key === '2') this.setPose('loaf')
-      else if (e.key === '3') this.setPose('stand')
+      if (e.key === '1') this.setPose('stand')
+      else if (e.key === '2') this.setPose('sit')
+      else if (e.key === '3') this.setPose('sleep')
       else if (e.key === '4') this.setPose('walk')
       else if (e.key === '5') this.setPose('dance')
       else if (e.key === 'ArrowLeft') this.camCtrl.orbit(-0.18, 0)
@@ -957,13 +962,16 @@ class FluffyPetApp {
 
     // Preserve velocity across interrupted pose changes. The exact critically
     // damped solution eases into a new pose without kicking the tail on frame one.
+    const onBack = this.activePet.morph.sleepStyle === 'supine'
+    const returning = this.reactions.state.roll.stepBackSleep(dt, onBack && this.activePose==='sleep', this.poseWeights[1])
     const rate = 8
     const decay = Math.exp(-rate * dt)
     for (let i = 0; i < 4; i++) {
-      const delta = this.poseWeights[i] - this.targetWeights[i]
+      const goal = returning && onBack ? Number(i===1) : this.targetWeights[i]
+      const delta = this.poseWeights[i] - goal
       const velocity = this.poseVelocity[i]
       const slope = velocity + rate * delta
-      this.poseWeights[i] = this.targetWeights[i] + (delta + slope * dt) * decay
+      this.poseWeights[i] = goal + (delta + slope * dt) * decay
       this.poseVelocity[i] = (velocity - rate * slope * dt) * decay
     }
 
@@ -1003,7 +1011,7 @@ class FluffyPetApp {
 
     // 3. True Root-Motion Walking across the sunlit room!
     const roll = this.reactions.state.roll
-    const ready = 1 - roll.gather
+    const ready = 1 - Math.max(roll.gather,this.poseWeights[1])
     const walking = this.activePose === 'walk'
     this.walker.step(dt, walking ? this.poseWeights[2] * ready : 0, this.surface.rig.legScale, touching || roll.active)
     this.petRoot.position.copy(this.walker.pos)
@@ -1011,7 +1019,7 @@ class FluffyPetApp {
 
     // 4. Beat-Synchronized Dance Choreography!
     const trackMeta = MUSIC_TRACKS[this.activeMusic]
-    const danceSample = this.dances.step(roll.active ? 0 : dt, trackMeta.bpm)
+    const danceSample = this.dances.step(roll.active || returning ? 0 : dt, trackMeta.bpm)
     const danceMeta = DANCE_LIST.find(d => d.id === this.activeDance) ?? DANCE_LIST[0]
     if (danceSample && danceSample.blend > 0.5 && danceSample.sparkleTrigger) {
       this.spawnDanceNote()
@@ -1033,12 +1041,16 @@ class FluffyPetApp {
       morph: this.activePet.morph
     })
 
+    // Deep sleep closes the eyelids without activating the smile muscles.
+    // The lid reopens part way as the cat leans into the petting hand.
+    const asleep = THREE.MathUtils.smoothstep(this.poseWeights[1], .27, .97) *
+      (1-THREE.MathUtils.smoothstep(roll.phase,.32,1.25))
     // Use one pose for the skin, fur and whiskers.
     this.furSystem.update(
       this.elapsed,
       this.skeleton.matrices,
       this.reactions.brushTrail,
-      this.reactions.state.blink,
+      Math.max(this.reactions.state.blink,asleep),
       this.reactions.state.happySquint,
       danceSample?.blend ?? 0
     )
@@ -1067,7 +1079,7 @@ class FluffyPetApp {
     shade(0, 0, rig.pelvis, 0.082)
     shade(1, 1, rig.spine, 0.08)
     shade(2, 2, rig.chest, 0.082)
-    shade(3, 4, rig.head, rig.modelKey === 'dango' ? 0.058 : 0.069)
+    shade(3, 4, rig.head, rig.modelKey === 'dango' ? 0.061 : 0.069)
     // Project the whole tail chain, including the resting tip.
     for (let i=0;i<=6;i++){
       shade(4+i,8+Math.min(i,5),rig.tail[i],rig.modelKey==='dango' ? .021-.00095*i : .027)
@@ -1094,7 +1106,7 @@ class FluffyPetApp {
       this.walker.pos,
       this.walker.heading,
       this.activePose === 'walk',
-      roll.phase,
+      Math.max(roll.phase, onBack ? (roll.sleepTurn??0)*1.45 : 0),
       this.activePose === 'dance',
       Math.max(this.poseWeights[1], roll.gather),
       this.tmpVec.fromArray(rig.head).applyMatrix4(this.skeleton.matrices[4]).y,

@@ -63,7 +63,7 @@ export class PetFaceAndPaws {
           const [x,y,z] = roots[i]
           const root = new THREE.Vector3(x-.00038,y,z*side)
           const phase = Math.sin(i*4.39+side*.74)
-          const fan = .049 + .035*Math.sin(i*2.09+.61*side)**2 + .011*(1-row)
+          const fan = .056 + .034*Math.sin(i*2.09+.61*side)**2 + .011*(1-row)
           const rise = .013-.021*row+.005*phase
           const guide = root.clone().add(new THREE.Vector3(.015+.003*phase,rise,side*fan*.46))
           const tip = root.clone().add(new THREE.Vector3(-.008-.012*row+.007*phase,
@@ -87,12 +87,12 @@ export class PetFaceAndPaws {
         if (dango) root.x -= .003
         const tip = root.clone().add(new THREE.Vector3(-0.004 + i*0.003,(adult ? .027 : .032)+0.008*Math.sin(i*4+side),side*(0.009+0.009*i)))
         const curve = root.clone().lerp(tip,0.5).add(new THREE.Vector3(0.008,0.009,-side*0.003))
-        addHair(root,curve,tip,0.00018)
+        addHair(root,curve,tip,dango ? .00015 : .00018)
       }
     }
     const whiskers = new THREE.Mesh(mergeGeometries(strands), new THREE.MeshBasicMaterial({
       color: this.morph.whiskerColor, transparent: true,
-      opacity: this.isDog ? 0.43 : dango ? .69 : .67, depthWrite: false
+      opacity: this.isDog ? 0.43 : dango ? .76 : .67, depthWrite: false
     }))
     for (const g of strands) g.dispose()
     whiskers.renderOrder = 2

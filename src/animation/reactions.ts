@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { BrushPoint } from '../types'
+import type { BrushPoint, SleepStyle } from '../types'
 import { MAX_BRUSH_POINTS } from '../pet/furSystem'
 import type { GlbPetSurfaceData } from '../pet/glbCatLoader'
 
@@ -29,6 +29,35 @@ export class BellyRollController {
   lead = 0
   side = 1
   rising = false
+  private wakePhase = 0
+  private sleepProgress = 0
+  sleepTurn?: number
+
+  // Finish lowering onto the sternum before rolling all the way onto
+  // the back. On exit, first return to this base, then release the paws.
+  stepBackSleep(dt: number, requested: boolean, sleep: number) {
+    const velocity = requested ? (sleep>.91 ? .68 : 0) : -.87
+    this.sleepProgress = clamp(this.sleepProgress + dt*velocity,0,1)
+    this.sleepTurn = smoothstep(0,1,this.sleepProgress)
+    return !requested && this.sleepProgress>0
+  }
+
+  // Unwind the shoulders sooner during a rise. At an interruption the
+  // curves meet the current pose, even halfway through a flank change.
+  motion(sleep: number, style: SleepStyle = 'loaf') {
+    const p = clamp(this.phase/1.58,0,1)
+    const rise = this.rising ? smoothstep(0,.28,this.wakePhase-p) : 0
+    const hips = smoothstep(0,.84,p)
+    const chest = smoothstep(.14,1,p)
+    const push = rise*Math.sin(Math.PI*p)
+    const back = style==='supine' ? (this.sleepTurn ?? smoothstep(.55,1,sleep)) : 0
+    const supine = back*(1-hips)
+    const pelvis = hips+(1-hips)*back
+    const shoulders = chest+(1-chest)*back
+    const turn = (pelvis+shoulders)*.5
+    const reach = style==='sphinx' ? sleep*(1-smoothstep(.02,.74,p)) : 0
+    return {pelvis, shoulders, turn, push, supine, reach, p}
+  }
 
   get phase(): number {
     return Math.max(0, this.age - this.lead)
@@ -53,6 +82,7 @@ export class BellyRollController {
       this.age = this.phase > 0 ? this.phase + 0.68 : this.age * 0.68 / this.lead
       this.lead = 0.68
     }
+    this.wakePhase=clamp(this.phase/1.58,0,1)
     this.rising = true
   }
 
@@ -64,7 +94,7 @@ export class BellyRollController {
       else if (this.gap > 0.35) this.charge = Math.max(0, this.charge - 1.8 * dt)
       if (this.charge < 2.15) return false
       this.charge = 0
-      this.side = Math.sin(cameraYawRelative) < 0 ? -1 : 1
+      if (!this.sleepTurn) this.side = Math.sin(cameraYawRelative) < 0 ? -1 : 1
       this.lead = isLoaf ? 0.14 : 0.68
       this.rest = 0
       this.rising = false
@@ -72,7 +102,7 @@ export class BellyRollController {
     }
 
     if (this.rising) {
-      this.age = Math.max(0, this.age - dt * 1.15)
+      this.age = Math.max(0, this.age - dt * (this.phase>.1 ? 1.32 : 1.06))
       if (this.age <= 0) this.rising = false
     } else {
       this.age = Math.min(this.lead + 1.8, this.age + dt)
@@ -238,7 +268,10 @@ export class PetReactionSystem {
       }
     }
     s.blink = this.blinkPhase > 0 ? Math.sin(this.blinkPhase) : 0
-    const targetSquint = touching ? 0.92 : petIntensity * 0.7
+    const nuzzle = !s.roll.active ? 0 : s.roll.rising
+      ? .56*smoothstep(.06,1.18,s.roll.phase)
+      : .56+.36*(1-smoothstep(.25,1.3,s.roll.phase))
+    const targetSquint = Math.max(nuzzle,touching ? .92-.30*smoothstep(.6,1.4,s.roll.phase) : petIntensity*.7)
     s.happySquint += (targetSquint - s.happySquint) * (1 - Math.exp(-7 * dt))
 
     // Purr & affection

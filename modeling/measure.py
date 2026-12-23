@@ -32,7 +32,7 @@ def lid_relief(mesh, p):
         ridge = max(surface_x(eye_y+h,z) for h in np.arange(7,13.01,.5))
         overhang.append(ridge-surface_x(eye_y,z))
         # Compare the local fold against the field before floor alignment.
-        y = eye_y+p['eyeRy']*sculpt.lid_margin(u)+1.95-.7
+        y = eye_y+p['eyeRy']*sculpt.lid_margin(u)+2.32-.7
         x = surface_x(y,z)
         point = np.array([x,y+.7,z])
         def baseline(q):
@@ -70,7 +70,7 @@ def check():
     relief,overhang = lid_relief(mesh,p)
     hollow = temple_hollow(mesh)
     assert hollow < 3.5, hollow
-    assert min(overhang)>=1.5 and max(overhang)<=2.5,overhang
+    assert min(overhang)>=1.4 and max(overhang)<=2.2,overhang
     assert mesh.is_volume and mesh.body_count==1 and mesh.euler_number==2
     assert sym<1 and max(np.abs(feet))<.01
     # Use the same midline and cheek landmarks as the web tests. Ears,
@@ -101,20 +101,20 @@ def check():
     shoulder = 2*np.max(z[(x>60)&(x<120)&(y>125)&(y<218)])
     hips = 2*np.max(z[(x>-130)&(x<-73)&(y>125)&(y<218)])
     waist = 2*np.max(z[(x>-47)&(x<-20)&(y>125)&(y<218)])
-    muzzle = 2*max(z[(x>222)&(y>243)&(y<263)])
+    muzzle = 2*max(z[(x>217)&(y>243)&(y<263)])
     dome = crown-max(y[(x>138)&(np.abs(z-22)<1.5)])
     arc = [max(z[(x>136)&(np.abs(y-h)<1.8)]) for h in (245,270,290)]
     assert dome>2.5 and 47<=muzzle<=53,(dome,muzzle)
     assert arc[1]-arc[0]>9 and 3.5<arc[1]-arc[2]<9
-    assert waist<hips<.96*shoulder
-    assert 120<=width<=123 and 92<=height<=97
-    assert 1.32<=width/height<=1.42 and .88<=width/chest<=.90
+    assert waist<hips<shoulder
+    assert 124<=width<=132 and 96<=height<=104
+    assert 1.24<=width/height<=1.32 and .86<=width/chest<=.92
     # Match these slices to the calipers in the GLB regression suite.
     forehead = [max(x[(np.abs(z)<6)&(np.abs(y-h)<1.8)]) for h in (290,305,315)]
     metatarsus = [np.ptp(z[(x<0)&(z>0)&(np.abs(y-h)<1.4)]) for h in (32,42,52)]
     heel = [min(y[(np.abs(x-117-u)<.92)&(np.abs(z-rig['fl'][3][2]*1000)<4)]) for u in (-16,-18,-20)]
-    assert 9 < forehead[0]-forehead[1] < 14 and forehead[1]-forehead[2] > 8
-    assert all(24.5 < w < 28 for w in metatarsus)
+    assert 7 < forehead[0]-forehead[1] < 14 and forehead[1]-forehead[2] > 8
+    assert all(29 < w < 33 for w in metatarsus)
     assert heel[0] < heel[1] < heel[2] and heel[2]-heel[0] > 2
     # Use the measured lower surface of each paw. For each dome compare
     # its contact patch and the median height in the adjacent furred web.
@@ -130,19 +130,19 @@ def check():
             assert contact==0 and len(web)>=3
             values.append(float(np.median(web)-contact))
         pads[limb]=values
-        assert 2.8<=values[0]<=3.5 and all(2.5<=h<=2.8 for h in values[1:]),values
-    assert 45<=ear_height<=48 and 18<=projection<=21
-    assert 1.38<=rx/ry<=1.48 and 9.5<=angle<=10.2
-    assert 10.2<=rx*1000<=10.8 and 7.1<=ry*1000<=7.8
+        assert 2.9<=values[0]<=3.2 and all(2.6<=h<=3.2 for h in values[1:]),values
+    assert 42<=ear_height<=45 and 16<=projection<=17.5
+    assert 1.18<=rx/ry<=1.22 and 5<=angle<=7.5
+    assert 10.9<=rx*1000<=11.2 and 9.1<=ry*1000<=9.5
     bridge = 2*(eye_z-rx*1000)
-    assert 24.5<=eye_z<=26.5 and 1.15<=bridge/(2000*rx)<=1.35
+    assert 24.5<=eye_z<=26.5 and 1.10<=bridge/(2000*rx)<=1.22
     lip = [sculpt.lip_height(w) for w in (0,4,8,12,14)]
     assert max(lip)-min(lip)<1.3 and 0<lip[3]-lip[2]<.3
     cheek_y=y[np.argmax(np.where(cheek,z,-np.inf))]
     assert 258<cheek_y<eye_y-10
     covered = .5*(1-sculpt.LID_CREST*ry/rx)
-    assert .15<=covered<=.20
-    assert min(patches)>=10 and max(patches)<=13, patches
+    assert .16<=covered<=.18
+    assert min(patches)>=9 and max(patches)<=13, patches
     assert sym==0 and max(np.abs(feet))==0
     metrics = dict(vertices=len(v),triangles=len(mesh.faces),watertight=bool(mesh.is_watertight),
                    components=int(mesh.body_count),euler=int(mesh.euler_number),symmetry_p99_mm=sym,

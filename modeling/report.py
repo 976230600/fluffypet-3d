@@ -12,7 +12,7 @@ labels = dict(width="颅骨半宽",crown="头顶弧高",depth="头部纵深",che
               thighZ="后腿到中线",paw="爪掌半宽",foot="脚掌前后长度参数",ankle="后踝半径",tail="尾根半径",legZ="前腿到中线")
 page="""<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>团子 · 100 轮造型记录</title>
+<title>睿睿 · 100 轮造型记录</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f2ea;color:#352e2b;font:15px/1.7 "Microsoft YaHei",sans-serif}
 main{max-width:990px;margin:auto;padding:32px 24px} h1{font-size:clamp(26px,4vw,41px);margin:0;letter-spacing:-.02em}
@@ -29,9 +29,9 @@ button:hover{background:#e9ceae}svg{display:block;margin-top:12px;width:100%}
 @media(max-width:600px){.grid{grid-template-columns:1fr}main{padding:20px 12px}section{padding:14px}}
 </style>
 <main>
-<small>DANGO &nbsp; / &nbsp; MODEL STUDY</small>
-<h1>团子第八版的 100 轮头部拟合记录</h1>
-<p>拖动滑块，逐轮对照团子的正面和侧面。左图固定为起始网格。后几轮的微调只有零点几毫米，轮廓图上可能看不出差别。</p>
+<small>RUIRUI &nbsp; / &nbsp; MODEL STUDY</small>
+<h1>睿睿的 100 轮体态拟合记录</h1>
+<p>拖动滑块，逐轮对照睿睿的正面和侧面。左图固定为起始网格。后几轮的微调只有零点几毫米，轮廓图上可能看不出差别。</p>
 <section>
 <div class="grid">
 <figure><figcaption>起始网格</figcaption><img id="original" alt="起始的两面轮廓"></figure>
@@ -46,11 +46,11 @@ button:hover{background:#e9ceae}svg{display:block;margin-top:12px;width:100%}
 <div class="row"><b>几何目标误差</b><span id="loss"></span></div>
 <p id="checks"></p>
 <details><summary>这一轮怎么选出来的</summary>
-<p>保留第六轮的躯干与四肢参数和第七轮的宽眼距与吻垫，本轮微调面颊弧度、眼角与唇线。脚底由五块掌趾垫构成，使用精细网格复核。对参数逐一做正负扰动，比较两种修改幅度。选择能降低总误差的方案，重建三维网格，检查表面闭合、面朝向、连通性、左右对称和四爪接地。</p>
+<p>对照睿睿的正脸和侧卧照片，拟合圆颊、眼鼻、肩背、胸腰、四肢、脚掌和尾围。脚底由五块掌趾垫构成，使用精细网格复核。对参数逐一做正负扰动，比较两种修改幅度。选择能降低总误差的方案，重建三维网格，检查表面闭合、面朝向、连通性、左右对称和四爪接地。</p>
 <p>折线是预设比例和表面位置的加权平方误差。目标依照成年短毛猫的体态设定，用于比较网格轮廓。每轮以 4 毫米间隔取样。最后一轮用相同参数以 1.22 毫米间隔重建，再简化、平滑和绑定，成品有 VERTICES 个顶点和 FACES 个三角面。轮廓为静态无毛站姿。</p>
 </details></section>
 <footer><h2>观察资料</h2>
-<p>坐姿与目光参考了 <a href="https://niannian-cat.pages.dev/?lang=en">Niannian</a>。毛色与三角耳另参照了 <a href="https://www.purina.es/encuentra-mascota/razas-de-gato/gato-calico">Purina 三花猫照片</a>。本次按成年猫体态重建曲面，眼形、毛流与动作由本项目生成。轮廓中的尾巴为绑定姿势，网页使用六段尾骨实时弯曲。</p></footer></main>
+<p>参照本机提供的九张照片，按美短银虎斑的形态重建曲面，眼形、毛流与动作由本项目生成。轮廓中的尾巴为绑定姿势，网页使用六段尾骨实时弯曲。</p></footer></main>
 <script>
 const rows=ROWS, pics=PICS, names=NAMES
 const get=id=>document.getElementById(id)

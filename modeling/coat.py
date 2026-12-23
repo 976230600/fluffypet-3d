@@ -1,0 +1,141 @@
+"""Ruirui's silver pattern in rest coordinates. Both renderers read this bake."""
+import numpy as np
+from numpy import sin, cos, exp, hypot, maximum as mx, minimum as mn
+
+
+def ramp(a,b,x):
+    t=np.clip((x-a)/(b-a),0,1)
+    return t*t*(3-2*t)
+
+
+def mix(a,b,t):
+    return a+(b-a)*np.asarray(t)[...,None]
+
+
+def paint(points, face, tail, tailweight, segment):
+    x,y,z=points.T*1000
+    a=np.abs(z)
+    # Work in display RGB for painted boundaries, then convert to linear.
+    ink=np.array([39.,40.,45.])
+    snow=np.array([235.,237.,239.])
+    silver=np.array([211.,214.,218.])
+    ripple=2.6*sin(.096*x+.07*z)*sin(.12*y-.04*z)+1.25*sin(.19*y+.18*z+.22*x)+.74*sin(.56*x-.43*y+.35*z)
+    speckle=sin(.42*z+.29*x-.38*y)*sin(.58*y+.47*x+.33*z)
+    # Smoky guard hairs over the pale silver undercoat. Avoid flat
+    # white gaps between bands, particularly on the back and rump.
+    mist=.314+.112*sin(.047*y+.07*x+.068*z)+.098*speckle
+    # Wisps break the contour at successively finer scales. The final
+    # band on each guard hair is evaluated independently by both shaders.
+    mist+=.052*cos(y*.207-z*.127)*sin(x*.171)
+    flick=1.72*speckle+1.5*sin(.39*x-.21*y)*sin(.29*z+.12*x)+.87*sin(.71*z+.46*y-.18*x)
+    silvercoat=mix(silver,np.array([87.,91.,96.]),mist)
+    # Elongated, incomplete crescents, with slightly different centres on
+    # the two flanks. Connect the upper arc to the three dorsal ribbons.
+    u=x+33+6*np.sign(z)-.38*(y-173)+1.24*ripple+7*sin(.062*y+.008*z)+flick
+    v=y-178+5*sin(.04*x+.7)+.045*z+.85*ripple+1.2*flick
+    theta=np.arctan2(v,u)
+    r=hypot(u/75,v/54)+.088*sin(3*theta+.22)+.135*cos(theta-.63)+.036*sin(5*theta+.052*z)
+    core=1-ramp(.415,.66,r)
+    pearl=exp(-((u+13+.6*v)/11)**2-((v-12)/9)**2)
+    band=ramp(.606,.842,r)*(1-ramp(1.18,1.46,r))
+    bull=mx(core*(1-.73*pearl),band)
+    dorsal=mx(1-ramp(9,18,a+ripple+flick),1-ramp(8,17,np.abs(a-30+1.3*ripple+flick)))
+    back=ramp(204,247,y+.18*a)
+    dark=bull*(1-back)+dorsal*back
+    dark=mx(dark,.61*ramp(176,232,y)*(1-ramp(-82,-40,x)))
+    # Butterfly markings fan from the scapulae into the rib cage.
+    fan=x-69+.41*(y-184)+.012*(y-184)**2+1.46*ripple+.9*flick
+    wing=mx(1-ramp(8,21,np.abs(fan)),1-ramp(7,18,np.abs(fan-30-9*sin(.067*y))))
+    shoulder=ramp(29,56,x+.16*(y-175))*(1-back*.63)
+    dark+=(wing-dark)*shoulder
+    # Rear thigh arcs, continuing down the hocks.
+    leg_phase=y+.17*(x+112)+.12*a+ripple
+    rear=ramp(-.10,.58,cos(leg_phase*.193-.98))
+    dark+=(rear-dark)*(1-ramp(108,155,y))* (1-ramp(-68,-29,x))
+    # Continue the saddle over the scapulae with a silver fork.
+    saddle=ramp(203,246,y+.15*a)
+    dark=mx(dark,saddle*dorsal)
+    coat=mix(silvercoat,ink,.256+.636*dark)
+    underside=1-ramp(112,154,y+.43*a+ripple)
+    dots=ramp(1.11,1.96,sin(x*.22+z*.14+.3*ripple)+cos(.33*z-.14*x))
+    coat=mix(coat,mix(snow,ink,.45*dots),underside)
+    rings=ramp(-.48,.69,cos(.192*y+.05*x+sin(.14*z)+.26*ripple+.15*flick))
+    leg=mx(ramp(45,80,x)*(1-ramp(124,163,y)),1-ramp(80,113,y))
+    socks=ramp(30,49,y+.16*a+.23*ripple)
+    arms=mix(snow,mix(silvercoat,ink,.185+rings*.678),socks)
+    coat=mix(coat,arms,leg)
+    # Broken necklaces sweep up at the shoulders. Pale sternum at centre.
+    level=y+.29*(x-133)-.011*a*a+1.31*ripple+.094*z
+    collar=mx(1-ramp(5,12,np.abs(level-218)),1-ramp(5,11,np.abs(level-194)))
+    collar=mx(collar,.57*(1-ramp(3,8,np.abs(level-174))))
+    # Let the necklaces break into misted flecks behind the jaw. The
+    # contracted skin on a sleeping neck otherwise compresses a stripe
+    # into an apparently continuous diagonal seam.
+    collar *= 1-.83*ramp(29,54,a+.9*ripple)*ramp(177,211,y)
+    bib=mix(snow,ink,.11+.77*collar*(.54+.46*ramp(2,15,np.abs(z+7+1.3*ripple))))
+    bib=mix(bib,ink,.29*dots*(1-ramp(163,195,y)))
+    throat=ramp(98,140,x+.23*(y-174))*ramp(110,157,y)*(1-ramp(223,255,y))
+    coat=mix(coat,bib,throat)
+    # Five crown bands narrow at the brow and fan back down the nape.
+    g=.43*ripple+.41*speckle
+    spread=ramp(289,328,y)+.55*(1-ramp(119,175,x))
+    # A forked M with a bright centre instead of a flat grey crossbar.
+    # The two ascending strokes meet at the glabella and follow the fur.
+    inkline=.60*g+.22*flick
+    fork=1.7+.43*(y-288)-.0034*(y-288)**2
+    stem=(1-ramp(.75,2.68,np.abs(a-fork+inkline)))*ramp(285,295,y)
+    outer=(1-ramp(1.11,3.36,np.abs(a-15.2-.035*(y-293)-6.1*spread+.85*inkline)))*ramp(285,297,y)
+    bevel=1-ramp(1.,3.25,np.abs(a-16.7+.24*(y-293)+inkline))
+    peak=bevel*ramp(292,301,y)*(1-ramp(311,319,y))
+    center=(1-ramp(.85,2.7,np.abs(z+inkline)))*ramp(309,322,y)
+    freckles=exp(-((y-298-.34*(a-26)-inkline)/1.68)**2)*ramp(20,26,a)*(1-ramp(31,37,a))
+    stripe=mx(mx(center,stem),mx(outer,peak*.82))
+    stripe=mx(stripe,.69*freckles*(.52+.48*cos(a*1.38)))
+    nape=mx(1-ramp(7,13,a+ripple),1-ramp(6,10,np.abs(a-25+ripple)))
+    turn=ramp(120,175,x)
+    stripe+=(nape-stripe)*(1-turn)
+    head=mix(silvercoat,ink,.12+.693*stripe)
+    # The dark eye corners turn down to meet the second cheek line.
+    side=(a-35)+.29*(209-x)
+    upper=y-284-.29*side+.022*side**2+1.18*g
+    lower=y-265+.26*(a-32)-.004*side**2+1.16*g
+    sweep=mx((1-ramp(1.7,4.,np.abs(upper)))*ramp(31,37,a),
+             (1-ramp(1.5,4.2,np.abs(lower)))*ramp(24,34,a))
+    head=mix(head,ink,.73*sweep*ramp(163,196,x))
+    cheek=ramp(40,56,a)*(1-ramp(273,308,y))*(.52+.48*sin(.37*y+.4*g+.11*a))
+    head=mix(head,ink,.38*cheek)
+    front=ramp(181,209,x)
+    _,ey,ez=np.array(face['eyeL'])*1000
+    rx,ry,slope=face['eyeShapeL']
+    eyeu=(a-ez)/(rx*1000)
+    eyev=(y-ey)/(ry*1000)-slope*eyeu
+    ring=1-ramp(.16,.52,np.abs(hypot(eyeu,eyev)-1.16+.023*g))
+    head=mix(head,np.array([245.,244.,232.]),front*ring*.89)
+    head=mix(head,ink,.54*exp(-((a-13.-.32*(y-275))/2.1)**2-((y-275)/7.)**2)*front)
+    mask=exp(-(a/11.4)**2-((y-269)/13)**2)*ramp(205,221,x)
+    head=mix(head,np.array([215.,186.,149.]),mask)
+    muzzle=(1-ramp(251,262,y+.19*a+.4*ripple))*front
+    head=mix(head,snow,muzzle)
+    head=mix(head,ink,.68*exp(-(z/7.4)**2-((y-243.7)/3.4)**2)*front)
+    # Dark-backed, softly mottled pinnae and cool taupe concha.
+    high,gap,extent,base=face['pinna']
+    h=np.clip((y-300)/high,0,1)
+    dz=a-gap-extent*h+15*(1-ramp(271,310,y))
+    across=dz/(3.8+(base-3.8)*(1-h**.96))
+    plane=x-153-5.8*h+.81*dz-5*(1-ramp(271,310,y))
+    mid=9.15*(1-h**1.35)*(mn(1,across**2)-.57)
+    ear=ramp(299,317,y)*ramp(20,38,a)*(1-ramp(172,187,x))
+    patch=exp(-((h-.5)/.26)**2-(across/.66)**2)
+    pinna=mix(ink,silver,.16+.47*patch+.18*ramp(-1,4,plane-mid))
+    cup=(1-ramp(.68,.96,np.abs(across)))*ramp(.1,2.9,plane-mid)
+    pinna=mix(pinna,np.array([138.,137.,143.]),cup)
+    head=mix(head,pinna,ear)
+    coat=mix(coat,head,ramp(210,255,y+.25*(x-140))*ramp(76,153,x))
+    # Use distance along the curved centreline so the last 20% stays
+    # solid charcoal regardless of orientation or tail movement.
+    lengths=np.r_[0,np.cumsum(np.linalg.norm(np.diff(tail,axis=0),axis=1))]
+    t=np.interp(segment,np.arange(7),lengths)/lengths[-1]
+    bands=ramp(-.5,.24,cos(t*10.7*np.pi+.085*ripple+.076*flick))
+    tailcoat=mix(silvercoat*.85,ink,mx(.925*bands*(1-ramp(.699,.739,t)),ramp(.785,.804,t+.002*g)))
+    coat=mix(coat,tailcoat,mx(tailweight,1-ramp(-192,-166,x)))
+    return np.clip(((coat+12.5*speckle[:,None]+14.025)/269.025)**2.4,0,1).astype('f')

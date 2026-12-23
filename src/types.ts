@@ -1,6 +1,7 @@
 export type Lang = 'zh' | 'en'
 
-export type PoseId = 'sit' | 'loaf' | 'stand' | 'walk' | 'dance'
+export type PoseId = 'stand' | 'sit' | 'sleep' | 'walk' | 'dance'
+export type SleepStyle = 'sphinx' | 'loaf' | 'supine'
 
 export type DanceId = 'bop' | 'disco' | 'waltz' | 'hiphop' | 'samba' | 'lofi'
 
@@ -11,7 +12,8 @@ export type RoomThemeId = 'sunroom' | 'sunset' | 'cozyNight' | 'mintStudio'
 export type EarStyle = 'cat' | 'folded' | 'shiba' | 'floppy' | 'bunny'
 
 export interface PetMorphology {
-  coatStyle?: 'dango' | 'chestnut'
+  sleepStyle?: SleepStyle
+  coatStyle?: 'ruirui' | 'chestnut'
   frame?: 'adult' | 'kitten'
   photoProjection?: 'side' | 'front'
   earStyle: EarStyle

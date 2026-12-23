@@ -521,6 +521,7 @@ export function createThumbnailFromPreview(previewCanvas: HTMLCanvasElement): st
 export function buildCustomPetProfile(opts: {
   name: string
   earStyle: EarStyle
+  sleepStyle?: PetMorphology['sleepStyle']
   facing: PhotoFacing
   furLength: number
   chonkiness: number
@@ -535,6 +536,7 @@ export function buildCustomPetProfile(opts: {
 
   const morph: PetMorphology = {
     frame: opts.earStyle === 'cat' ? 'adult' : 'kitten',
+    sleepStyle: opts.sleepStyle ?? 'sphinx',
     photoProjection: opts.facing === 'front' ? 'front' : 'side',
     earStyle: opts.earStyle,
     earScale: isBunny ? 1.08 : 1.02,

@@ -3,14 +3,15 @@ import type { PetProfile } from '../types'
 
 export const PRESET_PETS: PetProfile[] = [
   {
-    id: 'dango', nameZh: '团子', nameEn: 'Dango',
-    badgeZh: '奶油银三花猫', badgeEn: 'Silver Calico Cat',
+    id: 'ruirui', nameZh: '睿睿', nameEn: 'Ruirui',
+    badgeZh: '美短经典银虎斑', badgeEn: 'American Shorthair · Classic Silver Tabby',
     species: 'cat', presetPattern: 'dango',
     morph: {
-      coatStyle: 'dango', frame: 'adult', earStyle: 'cat', earScale: 1, muzzleLength: 1,
+      sleepStyle: 'sphinx',
+      coatStyle: 'ruirui', frame: 'adult', earStyle: 'cat', earScale: 1, muzzleLength: 1,
       chonkiness: 1.08, legLength: 1, tailLength: 1, tailFluff: 1.24,
-      furLength: 1.09, furSoftness: 1.21, eyeColor: '#94b69a', noseColor: '#b9736b',
-      pawPadColor: '#f39b92', innerEarColor: '#e4a593', whiskerColor: '#fff5de'
+      furLength: 1.075, furSoftness: 1.21, eyeColor: '#9ab06b', noseColor: '#b8634a',
+      pawPadColor: '#332d2d', innerEarColor: '#8a898f', whiskerColor: '#ffffff'
     }
   },
   {
@@ -22,6 +23,7 @@ export const PRESET_PETS: PetProfile[] = [
     species: 'cat',
     presetPattern: 'chestnut',
     morph: {
+      sleepStyle: 'loaf',
       coatStyle: 'chestnut', frame: 'adult', earStyle: 'cat', earScale: 1, muzzleLength: 1,
       chonkiness: 1.08, legLength: 1, tailLength: 1.20, tailFluff: 1.45,
       furLength: 1.23, furSoftness: 1.1, eyeColor: '#a6b476',
@@ -38,6 +40,7 @@ export const PRESET_PETS: PetProfile[] = [
     badgeEn: 'Calico Cat',
     presetPattern: 'calico',
     morph: {
+      sleepStyle: 'supine',
       earStyle: 'cat',
       earScale: 1.02,
       muzzleLength: 1.0,
@@ -63,6 +66,7 @@ export const PRESET_PETS: PetProfile[] = [
     badgeEn: 'Fluffy Ragdoll',
     presetPattern: 'ragdoll',
     morph: {
+      sleepStyle: 'sphinx',
       earStyle: 'cat',
       earScale: 0.98,
       muzzleLength: 0.98,
@@ -88,6 +92,7 @@ export const PRESET_PETS: PetProfile[] = [
     badgeEn: 'Orange Tabby',
     presetPattern: 'tabby',
     morph: {
+      sleepStyle: 'supine',
       earStyle: 'cat',
       earScale: 0.96,
       muzzleLength: 0.98,
@@ -113,6 +118,7 @@ export const PRESET_PETS: PetProfile[] = [
     badgeEn: 'British Shorthair',
     presetPattern: 'british',
     morph: {
+      sleepStyle: 'loaf',
       earStyle: 'cat',
       earScale: 0.95,
       muzzleLength: 0.95,
@@ -138,6 +144,7 @@ export const PRESET_PETS: PetProfile[] = [
     badgeEn: 'Tuxedo Cat',
     presetPattern: 'tuxedo',
     morph: {
+      sleepStyle: 'sphinx',
       earStyle: 'cat',
       earScale: 1.04,
       muzzleLength: 1.0,
@@ -163,6 +170,7 @@ export const PRESET_PETS: PetProfile[] = [
     badgeEn: 'Shiba Pup',
     presetPattern: 'shiba',
     morph: {
+      sleepStyle: 'loaf',
       earStyle: 'shiba',
       earScale: 1.08,
       muzzleLength: 1.38,
@@ -430,7 +438,7 @@ export function createPresetThumbnail(pet: PetProfile): string {
 
   // Draw cute stylized pet head emblem matching the preset's colors
   const palette: Record<string, { main: string; patch1: string; patch2: string; ear: string }> = {
-    dango: { main: '#fff6e9', patch1: '#78787e', patch2: '#baa396', ear: '#efb8ac' },
+    dango: { main: '#d9dde0', patch1: '#343439', patch2: '#474649', ear: '#b3a297' },
     calico: { main: '#faf4ea', patch1: '#d47638', patch2: '#3f342d', ear: '#e3b2a6' },
     ragdoll: { main: '#fbf7f0', patch1: '#6e5b4f', patch2: '#8a7466', ear: '#e8c4be' },
     tabby: { main: '#e89248', patch1: '#c26226', patch2: '#faecd6', ear: '#ebb9a7' },
@@ -463,7 +471,19 @@ export function createPresetThumbnail(pet: PetProfile): string {
   ctx.fill()
   ctx.clip()
 
-  if (calico) {
+  if (pet.id === 'ruirui') {
+    ctx.fillStyle = p.patch1
+    for (const x of [34,41,48,55,62]) {
+      ctx.beginPath(); ctx.moveTo(x-3,28); ctx.lineTo(x+3,28)
+      ctx.lineTo(48+(x-48)*.72,x===48 ? 47 : 42); ctx.fill()
+    }
+    for (const side of [-1,1]) for(const y of [49,56]) {
+      ctx.beginPath(); ctx.moveTo(48+side*33,y-4); ctx.lineTo(48+side*33,y+4)
+      ctx.lineTo(48+side*15,y+2); ctx.fill()
+    }
+    ctx.fillStyle = '#fff'
+    ctx.beginPath(); ctx.ellipse(48,65,14,8,0,0,Math.PI*2); ctx.fill()
+  } else if (calico) {
     ctx.fillStyle = p.patch1
     ctx.beginPath(); ctx.ellipse(26, 40, 20, 18, -0.3, 0, Math.PI * 2); ctx.fill()
     ctx.fillStyle = p.patch2

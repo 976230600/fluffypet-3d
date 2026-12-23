@@ -357,11 +357,11 @@ body.dancing .tips .tip-secondary, body.dancing .tips i { display: none; }
 .pose-nav .cat-ico {
   width: 56px;
   height: 44px;
-  stroke: #50392c;
+  stroke: #333842;
   stroke-linejoin: round;
   stroke-linecap: round;
   stroke-width: 1.85;
-  fill: #fffbef;
+  fill: #d9dce0;
   transition: transform 0.24s cubic-bezier(0.3, 0.4, 0.3, 1.8);
 }
 .pose-nav button:hover .cat-ico { transform: translateY(-3px); }
@@ -923,3 +923,4 @@ body.retro .pose-nav button[aria-pressed="false"]:hover { background: #515377; }
   .cat-ico, .paw-ico, button, .status-toast { transition: none; }
   .dance-bar, .modal-card { animation: none; }
 }
+#sleep-style-group button { flex: 1 1 auto; white-space: nowrap; }

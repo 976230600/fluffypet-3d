@@ -5,17 +5,19 @@ from PIL import Image,ImageDraw
 from hashlib import sha256
 
 # Adult proportions in millimetres. All targets are design choices.
-# Freeze the fitted body. Only cranial landmarks enter this pass.
-GOALS = dict(width=55.29, crown=46.03, depth=51.1, cheek=6.46, cheekY=262., jaw=16.55,
-             jawY=241.9, whisker=14.65, lipX=217.15, noseX=237.85, noseY=260.,
-             eyeSep=24.78, eyeY=281.55, eyeRx=10.72, eyeRy=7.48, earGap=31.3, earSpread=25.2,
-             earEnd=350.9, earBase=22.2, earCup=9.15)
+# Silver tabby with a short bridge and broad cheek pads.
+GOALS = dict(width=57.6, crown=52.7, depth=51.2, cheek=6.56, cheekY=262., jaw=17.8,
+             jawY=241.5, whisker=15.4, lipX=214.2, noseX=234.15, noseY=260.,
+             eyeSep=24.65, eyeY=281.65, eyeRx=11.16, eyeRy=9.29, earGap=33.2, earSpread=20.6,
+             earEnd=347.35, earBase=22.8, earCup=9.15, neck=46.6, ruff=65., hip=64.3,
+             rib=67.6, thigh=26.7, wrist=16.3, paw=19.8, ankle=15., tail=17.35)
 PROBES = np.array([
- (169,322.,0),(169,318.5,20),(173,312,32),(169,300,48),(170,283,57),(175,267,61),
- (177,250,55),(177,241,44),(206,230,0),(218,234,0),(228,245,10),
- (231,252,11),(238,260,0),(227,270,0),(218,281,0),(209,302,0),
- (218,281,25),(220,290,25),(216,295,26),(210,273,37),(216,266,20),
- (151,278,-55),(137,272,44),(159,290,53),(152,299,50),(170,286,56)
+ (169,329,0),(169,325,20),(173,319,32),(169,300,51),(170,283,59),(175,267,64),
+ (177,250,58),(177,241,48),(204,230,0),(216,237,0),(224,245,10),
+ (228.6,252,11),(234,260,0),(225,270,0),(218,281,0),(211,302,0),
+ (217,281,25),(219,291,25),(216,295,26),(211,273,37),(217,266,20),
+ (151,278,-57),(137,272,47),(159,290,56),(152,299,52),(170,286,58),
+ (-106,184,66),(-30,179,65),(32,180,67),(85,183,70),(-118,140,60)
 ],float)
 def errors(p):
     # The controls are soft priors. Boundary and landmark terms compete.

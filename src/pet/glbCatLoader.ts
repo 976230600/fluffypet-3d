@@ -981,6 +981,7 @@ export function bindGlbPetSurface(
 function bindDango(source: THREE.BufferGeometry, morph: PetMorphology): GlbPetSurfaceData {
   const { rig, face } = source.userData as {rig: BindRig; face: FaceLandmarks}
   const read = (key: string) => new Float32Array(source.getAttribute(key).array)
+  const pigment = read('_tabby')
   const positions = read('position')
   const normals = read('normal')
   const uvs = read('uv')
@@ -990,6 +991,7 @@ function bindDango(source: THREE.BufferGeometry, morph: PetMorphology): GlbPetSu
   const furParams = read('_masks')
   const indices = new Uint32Array(source.index!.array)
   const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('aTabby', new THREE.BufferAttribute(pigment,3))
   const anatUvs = new Float32Array(uvs)
   for (let i = 0; i < positions.length / 3; i++) {
     furParams[4*i] *= morph.furLength

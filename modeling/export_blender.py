@@ -1,7 +1,7 @@
-"""Build the editable Dango studio from the same bind data as the web model.
+"""Build the editable Ruirui studio from the same bind data as the web model.
 
 Run with Blender 4.3's standalone bpy and NumPy, for example
-    python export_blender.py Dango.npz Dango.blend
+    python export_blender.py Dango.npz Ruirui.blend
 All colours, UV maps, lighting and textures are included in the saved project.
 """
 import argparse
@@ -41,6 +41,7 @@ def load_source(path):
         weights = f['weights'].astype(np.float64)
         rig = json.loads(f['rig'].item())
         face = json.loads(f['face'].item())
+        face['pigment']=f['pigment'].astype(float)
         grain, params = f['grain'], f['params']
     if (points.shape[1:] != (3,) or tri.shape[1:] != (3,) or
             bones.shape != (len(points), 4) or weights.shape != bones.shape):
@@ -98,8 +99,8 @@ def make_rig(collection, points, joints, weights, rig, face):
         bone(n+2, ('Front paw' if front else 'Back paw') + side, ankle if front else paw,
              paw + [.016, 0, 0], n+1 if front else 24+i, group)
 
-    data = bpy.data.armatures.new('Dango | 28 joints')
-    obj = create_object(collection, 'Dango | Rig', data)
+    data = bpy.data.armatures.new('Ruirui | 28 joints')
+    obj = create_object(collection, 'Ruirui | Rig', data)
     data.display_type = 'STICK'
     obj.show_in_front = True
     bpy.context.view_layer.objects.active = obj
@@ -134,12 +135,12 @@ def make_rig(collection, points, joints, weights, rig, face):
 
 
 def bind_surface(collection, armature, names, points, tri, joints, weights):
-    mesh = bpy.data.meshes.new('Dango | Sculpt')
+    mesh = bpy.data.meshes.new('Ruirui | Sculpt')
     mesh.from_pydata(blender_coordinates(points).tolist(), [], tri.tolist())
     mesh.update()
     if mesh.validate(verbose=True):
         raise ValueError('Mesh needed repairs. Check source geometry before binding.')
-    obj = create_object(collection, 'Dango | Adult Calico', mesh)
+    obj = create_object(collection, 'Ruirui | Adult Silver tabby', mesh)
     obj.parent = armature
     for name in names:
         obj.vertex_groups.new(name=name)
@@ -157,101 +158,12 @@ def bind_surface(collection, armature, names, points, tri, joints, weights):
     bm.free()
     mesh.polygons.foreach_set('use_smooth', np.ones(len(mesh.polygons), dtype=bool))
     mesh.update()
-    modifier = obj.modifiers.new('Dango | Deform', 'ARMATURE')
+    modifier = obj.modifiers.new('Ruirui | Deform', 'ARMATURE')
     modifier.object = armature
     modifier.use_vertex_groups = True
     modifier.use_bone_envelopes = False
     modifier.use_deform_preserve_volume = False
     return obj
-
-
-def paint_coat(p, face):
-    """Evaluate dangoCoat from pigment.ts at the rest vertices, in linear RGB."""
-    x,y,z = p.T*1000
-    a = np.abs(z)
-    sin = np.sin
-    snow = np.array([.916,.88,.816])
-    smoke = np.array([.181,.155,.137])
-    apricot = np.array([.76,.385,.168])
-    ripple = (2.7*sin(x*.078+z*.08)*sin(y*.13+z*.025)
-              +1.6*sin(.12*z+.025*y+.09*x)+.89*sin(.31*z+.13*x+.25*y))
-    warp = 1.6*ripple+5.3*sin(.082*x-.04*y+.08*z)*sin(.052*y+.046*z)
-    bars = smooth(.26,.91,sin(.175*x+.029*z+1.65*sin(y*.054+.016*x)+ripple*.16))
-    trail = x-.58*(y-182)+.26*z+warp
-    edge = trail+12*sin(.061*y+.022*z)
-    buff = smooth(-109,-89,edge)*(1-smooth(-61,-36,trail-10*sin(.088*y)))
-    buff *= smooth(122,160,y+.20*z+warp)*smooth(-38,33,z+.24*(y-194))
-    flank = sin(.042*x+.036*y+.039*z)+.55*sin(.071*x-.054*y+.012*z)+.064*warp
-    buff = np.maximum(buff,smooth(.31,1.13,flank)*smooth(-99,-11,x+warp)*smooth(74,130,y))
-    jacket = blend(smoke*(1.14-.42*bars+.16*sin(.052*x+.024*y))[:,None],
-                   apricot*(1.03-.25*bars)[:,None],buff)
-    bib = smooth(73,108,x+.18*z-.29*(y-125)+warp)
-    sock = 1-smooth(91,125,y+warp+.22*x+.15*z)
-    belly = 1-smooth(115,157,y+a*.31+warp)
-    coat = blend(jacket,snow,np.maximum.reduce([bib,sock,belly]))
-    rings = sin(.166*(y-.55*x)+.19*ripple)
-    bands = (.45+1.08*smooth(-.64,.81,rings))*(1-.55*smooth(397,420,y))
-    coat = blend(coat,smoke*bands[:,None],1-smooth(-196,-160,x))
-
-    # Curved cap, broken blaze, silver temples and a rolled peach pinna.
-    fringe = 1.2*ripple+1.7*sin(.43*x-.18*y+.24*z)+.73*sin(.79*z+.54*x)
-    head = smooth(206,268,y+.40*(x-141)+fringe)*smooth(78,139,x)*((x>65)&(y>194))
-    crown = sin(.37*(a+.18*(y-272)+.51*ripple))
-    brow = smooth(281,299,y)*(1-smooth(34,51,a))
-    cheek = sin(.45*(y-.22*a+ripple*.58))
-    stripes = .18*brow*smooth(.05,1,crown)+.105*smooth(30,44,a)*cheek
-    crest = z+14-.49*(y-295)+6*sin(.084*(y-273))+.85*ripple
-    warm = (1-smooth(9,21,np.abs(crest)+.08*(y-295)))*smooth(257,283,y-.23*z+ripple)
-    stroke = y+.17*z+.25*(x-174)+.67*fringe
-    warm = np.maximum(warm,.71*smooth(26,47,z+ripple)*(1-smooth(265,288,stroke))*
-                      smooth(233,271,stroke)*smooth(128,162,x+fringe))
-    warm = np.maximum(warm,smooth(296,327,y+ripple)*smooth(-54,-24,-z+ripple)*.48)
-    mask = blend(smoke*1.29,apricot,warm)*(1-stripes+.12*sin(.13*z+.08*x+.02*y))[:,None]
-    bridge = np.abs(z-1.6*sin(.123*y)+.33*ripple-.115*(y-274))
-    blaze = (1-smooth(3.9,12.6,bridge+.183*(y-280)))*(1-smooth(276,296,y))
-    falloff = 1-smooth(173,205,x)
-    muzzle = 1-smooth(257-11*falloff,272+3*falloff,
-                      y+.26*a+.049*z+ripple*.62+falloff*(.18*(175-x)+.75*fringe))
-    throat = (1-smooth(230,269,y+.24*(x-172)+.56*fringe))*smooth(111,144,x)*(1-smooth(182,206,x))
-    mask = blend(mask,snow,np.maximum(np.maximum(muzzle,.74*throat),blaze*smooth(175,208,x)*.78))
-    brow_light = np.exp(-((y-291-.174*(a-24.8))/4.5)**2)
-    mask *= (1+.31*brow_light*smooth(192,213,x))[:,None]
-    front = smooth(186,211,x)
-    vert=(y-281.55-.174*(a-24.8))/7.48
-    eyes=np.hypot((a-24.8)/10.72,vert)
-    grain=.47*ripple+.26*sin(.88*a+.25*y+.4*x)
-    ring=np.exp(-((eyes-1.23+.028*grain)/.32)**2)
-    mask=blend(mask,np.array([.93,.835,.68]),(.26-.13*np.clip(vert,-1,1))*front*ring)
-    side=(a-34)+.36*(209-x)
-    upper=y-284-(side*.14-.017*side**2)+grain
-    lower=y-270+.30*(a-34)-.008*side**2+.95*grain
-    ink1=np.exp(-.18*upper**2)*smooth(30,37,a)
-    ink2=np.exp(-.18*lower**2)*smooth(23,39,a)
-    stripe_ink=np.maximum(.86*ink1,.71*ink2)*smooth(152,186,x)*(.94+.06*sin(.53*x+grain))
-    spread=smooth(294,324,y)
-    stem=a-7.6-4.6*spread+.91*grain
-    branch=a-18.1-6.5*spread+.88*grain
-    arch=y-306+.91*np.abs(a-9.4)+.84*grain
-    m=np.maximum(np.exp(-.15*stem**2)*smooth(297,311,y+grain),
-                 np.exp(-.135*branch**2)*smooth(292,304,y+grain))
-    m=np.maximum(m,.62*np.exp(-.059*arch**2)*(1-smooth(12,17,a)))
-    m=np.maximum(m,.36*np.exp(-.43*(a-.31*grain)**2)*smooth(292,308,y))
-    m*=smooth(291,302,y+grain)*smooth(154,193,x)*(.91+.09*sin(.31*y+grain))
-    mask=blend(mask,np.array([.034,.025,.021]),np.maximum(stripe_ink,.83*m))
-    high, gap, spread, base = face['pinna']
-    h = np.clip((y-300)/high,0,1)
-    seat = 1-smooth(271,310,y)
-    dz = a-gap-spread*h+15*seat
-    across = dz/(2.35+(base-2.35)*(1-h**.96))
-    plane = x-153-5.8*h+.81*dz-5*seat
-    mid = 9.15*(1-h**1.35)*(np.minimum(1,across*across)-.57)
-    cup = ((1-smooth(.64,.96,np.abs(across+.02)))*smooth(303,315,y)*
-           (1-smooth(289+high,296+high,y))*smooth(.15,2.85,plane-mid)*(1-smooth(169,182,x)))
-    inner = blend(np.array([.264,.175,.154]),np.array([.69,.454,.386]),h)
-    lip_shade = np.exp(-((np.abs(across)-.78)/.17)**2)
-    inner *= (.78+.22*h-.17*lip_shade-.12*sin(.49*y+.35*dz)*(1-h))[:,None]
-    mask = blend(mask,inner,cup)
-    return blend(coat,mask,head)
 
 
 def paint_face(mesh, p, rig, face):
@@ -268,23 +180,23 @@ def paint_face(mesh, p, rig, face):
     v = (y-y0) / ry + np.sign(z0)*tilt*u
     outward = -np.sign(z0)*u
     corner = smooth(.46,1,-outward)
-    gap = np.maximum(0,1-u*u)**.684*(1-.165*corner)
-    v += .088*corner
-    top = .902*gap*(1-.148*outward)-v
+    gap = np.maximum(0,1-u*u)**.539*(1-.12*corner)
+    v += .082*corner
+    top = .796*gap*(1-.094*outward)-v
     edge = np.maximum(np.abs(u)-1,np.maximum(-top,-gap*(.975+.082*outward)-v))
     v = (y-y0)/rx
     u -= .036*np.sign(z0)
     radial = np.hypot(u,v)
     angle = np.arctan2(v,u)+.025*np.sin(12*radial-8*u)+.015*np.sin(32*radial+4*v)
     fibres = np.sin(79*angle+radial*4)+.7*np.sin(119*angle-radial*10)+.53*np.sin(186*angle+4*radial)
-    pupil = np.abs(u/.417)**1.78+np.abs((v+.031)/.512)**2.12
-    gold = blend(linear((151,182,150)),linear((113,162,149)),smooth(.48,.84,radial))
+    pupil = np.abs(u/.501)**1.78+np.abs((v+.031)/.566)**2.12
+    gold = blend(linear((159,176,104)),linear((116,146,78)),smooth(.48,.84,radial))
     collarette = np.exp(-((np.sqrt(pupil)-1.115-.032*fibres)/.165)**2)
-    iris = blend(gold,linear((162,162,128)),.75*collarette)
-    iris *= ((.81+.067*fibres+.075*np.sin(angle*24+radial*7))*(1-.495*smooth(-.48,.57,v)))[...,None]
-    iris = blend(iris,linear((46,64,57)),smooth(.705,.969,radial))
+    iris = blend(gold,linear((169,159,92)),.75*collarette)
+    iris *= ((.81+.067*fibres+.075*np.sin(angle*24+radial*7))*(1-.422*smooth(-.48,.57,v)))[...,None]
+    iris = blend(iris,linear((25,29,19)),smooth(.748,.984,radial))
     caustic = np.exp(-79*(np.hypot(u-.102,v+.018)-.677)**2)*smooth(.17,.70,-v+.24*u)
-    iris += caustic[...,None]*[.061,.068,.042]
+    iris += caustic[...,None]*[.037,.046,.025]
     iris = blend(linear((18,27,28)),iris,smooth(.88,1.11,pupil))
     shade = smooth(.032,.624,top)
     iris *= (.38+.62*shade)[...,None]
@@ -295,8 +207,8 @@ def paint_face(mesh, p, rig, face):
     glint = 1-smooth(.032,.093,np.hypot(g*1.16,h*.85))
     glint += .37*(1-smooth(.013,.043,np.hypot(g-.118,h-.041)))
     iris = blend(iris,linear((255,252,237)),glint*smooth(0,.21,top))
-    iris = blend(iris,linear((55,36,27)),smooth(-.116,.034,edge)*(.24+.65*smooth(-.2,.5,v))*(1-.17*corner))
-    eye = 1-smooth(-.019,.047+.018*smooth(-.2,.4,v),edge)
+    iris = blend(iris,linear((16,13,12)),smooth(-.152,.01,edge)*(.95+.04*smooth(-.2,.5,v))*(1-.17*corner))
+    eye = 1-smooth(.024,.122+.018*smooth(-.2,.4,v),edge)
     # Reuse the fitted follicles and the planum profile from dangoMuzzle.
     w=np.abs(z)*1000
     dy=y*1000-260
@@ -307,13 +219,13 @@ def paint_face(mesh, p, rig, face):
     bottom=-dy-4.92+.38*w+.049*w*w+.31*np.exp(-.8*(w-3)**2)
     border=rim(rim(roof,wing,1.55),bottom,1.84)
     bridge=smooth(.4,3.4,dy)
-    rose=1-smooth(-.22-.17*bridge,.52+.42*bridge,border)
+    rose=1-smooth(-.10-.05*bridge,.48+.28*bridge,border)
     delta=w-4.46
     alar=dy+.32-.48*delta+.125*delta*delta
     nostril=np.hypot(delta*.456,alar*(.945+.18*delta))
-    nose=linear((185,115,107))*(.67+.265*smooth(-3.9,3.4,dy))[...,None]
+    nose=linear((184,99,74))*(.67+.265*smooth(-3.9,3.4,dy))[...,None]
     nose*= (1-.49*np.exp(-3.8*w*w)*(1-smooth(-3,.5,dy)))[...,None]
-    nose=blend(nose,np.array([.094,.052,.038]),(.85-.27*bridge)*smooth(-.82,-.045,border))
+    nose=blend(nose,np.array([.012,.009,.008]),(.98-.045*bridge)*smooth(-1.45,-.35,border))
     nose=blend(nose,np.array([.019,.011,.009]),1-smooth(.53,1.13,nostril))
     nose*=np.random.default_rng(79).uniform(.93,1.07,size=(*dy.shape,1))
     lip=dy+12.90+1.22*(1-np.exp(-w*w/12))-.28*smooth(5.5,14,w)
@@ -326,14 +238,14 @@ def paint_face(mesh, p, rig, face):
         dz=w-1000*fz
         pores=np.maximum(pores,(.88+.12*np.cos(5*i))*np.exp(-.83*dz**2-1.44*(y*1000-fy*1000-.23*dz)**2))
     muzzle=blend(np.array([.103,.067,.05]),nose,rose)
-    mouth=np.maximum.reduce([rose,.648*pores,.55*lips,.74*seam,shadow,(.23-.085*bridge)*np.exp(-.53*border**2)])
+    mouth=np.maximum.reduce([rose,.85*pores,.55*lips,.74*seam,shadow,(.23-.085*bridge)*np.exp(-.53*border**2)])
     # Keep the exponentially small tails of the muzzle mask off the
     # forehead, including when Blender converts packed float pixels.
     mouth *= 1-smooth(8.,11.,dy)
     alpha = np.maximum(eye, mouth)
     alpha[alpha<1.e-6]=0.
     pixels = np.concatenate([blend(muzzle, iris, eye)[...,:3],alpha[...,None]],axis=-1)
-    image = bpy.data.images.new('Dango | Eye and nose paint', size, size, alpha=True, float_buffer=True)
+    image = bpy.data.images.new('Ruirui | Eye and nose paint', size, size, alpha=True, float_buffer=True)
     image.colorspace_settings.name = 'Linear Rec.709'
     image.alpha_mode = 'STRAIGHT'
     image.pixels.foreach_set(pixels.astype('f').ravel())
@@ -354,19 +266,20 @@ def paint_face(mesh, p, rig, face):
 
 def calico_material(obj, points, bones, weights, rig, face, params):
     mesh = obj.data
-    color = mesh.color_attributes.new(name='Calico', type='FLOAT_COLOR', domain='POINT')
-    base = paint_coat(points, face)
+    color = mesh.color_attributes.new(name='Silver tabby', type='FLOAT_COLOR', domain='POINT')
+    # Same rest-space colour per vertex as the GLB _TABBY layer.
+    base = face['pigment'].copy()
     # Use the same geodesically attached sole mask as the web shader.
     density=np.where(points[:,1]<.009,params[:,3],0.)
     pad=smooth(.12,.36,density)
-    leather=blend(linear((166,83,82)),linear((247,147,141)),smooth(.1,.93,density))
+    leather=blend(linear((32,29,30)),linear((54,48,48)),smooth(.1,.93,density))
     base=blend(base,leather,pad)
     skin=mesh.attributes.new('Paw leather','FLOAT','POINT')
     skin.data.foreach_set('value',density.astype('f'))
-    color=mesh.color_attributes['Calico']
+    color=mesh.color_attributes['Silver tabby']
     color.data.foreach_set('color',np.column_stack([base,np.ones(len(points))]).astype('f').ravel())
     paint = paint_face(mesh,points,rig,face)
-    mat = bpy.data.materials.new('Dango | Silver and cream')
+    mat = bpy.data.materials.new('Ruirui | Silver and cream')
     mat.use_nodes = True
     tree = mat.node_tree
     tree.nodes.clear()
@@ -393,7 +306,7 @@ def calico_material(obj, points, bones, weights, rig, face, params):
     link(image,'Alpha',clip,0)
     link(mask,'Fac',clip,1)
     col = new('VertexColor','Editable coat paint',-840,-56)
-    col.layer_name = 'Calico'
+    col.layer_name = 'Silver tabby'
     coords = new('TexCoord','Rest space',-1300,-354)
     stretch = new('VectorMath','Grain direction',-1080,-351)
     stretch.operation = 'MULTIPLY'
@@ -434,7 +347,7 @@ def calico_material(obj, points, bones, weights, rig, face, params):
     link(strength,0,bsdf,'Sheen Weight')
     link(clip,0,bsdf,'Coat Weight')
     link(bump,0,bsdf,'Normal')
-    output = new('OutputMaterial','Dango',535,341)
+    output = new('OutputMaterial','Ruirui',535,341)
     sole=new('Attribute','Pad coverage',-435,-740)
     sole.attribute_name='Paw leather'
     pores=new('TexNoise','Pebbled skin',-415,-973)
@@ -473,10 +386,10 @@ def add_fur(obj, points, face, flows, params):
     feather = smooth(.09,.70,-params[:,3])
     length = params[:,0]*(1+.95*feather)
     length[(y<.009)&(params[:,3]>.17)] = 0
-    # Ivory furnishings are rooted in the pink cup, with separate
+    # Silver furnishings are rooted in the taupe cup, with separate
     # strand colour, so the skin stays visible beneath the hairs.
     pigment = mesh.color_attributes.new(name='Hair pigment', type='FLOAT_COLOR', domain='POINT')
-    colors = blend(paint_coat(points,face),np.array([.968,.918,.805]),.86*feather)
+    colors = blend(face['pigment'],np.array([.89,.932,.992]),.86*feather)
     pigment.data.foreach_set('color',np.column_stack([colors,np.ones(len(points))]).astype('f').ravel())
     eye = np.asarray(face['eyeL'])
     rx, ry, tilt = face['eyeShapeL']
@@ -491,7 +404,7 @@ def add_fur(obj, points, face, flows, params):
     rest = mesh.attributes.new('Fur rest','FLOAT_VECTOR','POINT')
     rest.data.foreach_set('vector',blender_coordinates(points).astype('f').ravel())
 
-    mat = bpy.data.materials.new('Dango | Fine hairs')
+    mat = bpy.data.materials.new('Ruirui | Fine hairs')
     mat.use_nodes = True
     mt = mat.node_tree
     mt.nodes.clear()
@@ -503,10 +416,45 @@ def add_fur(obj, points, face, flows, params):
     fiber.inputs['Roughness'].default_value = .48
     output = mt.nodes.new('ShaderNodeOutputMaterial')
     output.location = (320,0)
-    mt.links.new(col.outputs['Color'],fiber.inputs['Color'])
+    # Match agouti() in pigment.ts: select pale-to-medium roots, then
+    # vary the density of charcoal on individual strand tips.
+    shade = colors @ np.array([.30,.59,.11])
+    mask = smooth(.038,.185,shade)*(1-smooth(.405,.673,shade))
+    attr_mask=mesh.attributes.new('Ticked silver','FLOAT','POINT')
+    attr_mask.data.foreach_set('value',mask.astype('f'))
+    info=mt.nodes.new('ShaderNodeHairInfo')
+    info.location=(-1180,-165)
+    ticked=mt.nodes.new('ShaderNodeAttribute')
+    ticked.attribute_name='Ticked silver'
+    ticked.location=(-920,-580)
+    def falloff(src,lo,hi,x,y):
+        n=mt.nodes.new('ShaderNodeMapRange')
+        n.location=(x,y)
+        n.interpolation_type='SMOOTHSTEP'
+        n.inputs['From Min'].default_value=lo
+        n.inputs['From Max'].default_value=hi
+        mt.links.new(src,n.inputs[0])
+        return n.outputs[0]
+    def product(a,b,x,y):
+        n=mt.nodes.new('ShaderNodeMath')
+        n.operation='MULTIPLY'
+        n.location=(x,y)
+        mt.links.new(a,n.inputs[0])
+        mt.links.new(b,n.inputs[1])
+        return n.outputs[0]
+    tip=falloff(info.outputs['Intercept'],.42,.84,-930,-45)
+    char=falloff(info.outputs['Random'],.60,.28,-930,-314)
+    depth=product(product(tip,char,-706,-230),ticked.outputs['Fac'],-515,-346)
+    dye=mt.nodes.new('ShaderNodeMixRGB')
+    dye.location=(-214,-65)
+    dye.blend_type='MULTIPLY'
+    dye.inputs[2].default_value=(.18,.18,.18,1)
+    mt.links.new(depth,dye.inputs[0])
+    mt.links.new(col.outputs['Color'],dye.inputs[1])
+    mt.links.new(dye.outputs[0],fiber.inputs['Color'])
     mt.links.new(fiber.outputs[0],output.inputs['Surface'])
 
-    tree = bpy.data.node_groups.new('Dango | Groom', 'GeometryNodeTree')
+    tree = bpy.data.node_groups.new('Ruirui | Groom', 'GeometryNodeTree')
     for direction in ('INPUT','OUTPUT'):
         tree.interface.new_socket(name='Geometry', in_out=direction, socket_type='NodeSocketGeometry')
     density = tree.interface.new_socket(name='Hairs per square metre', in_out='INPUT', socket_type='NodeSocketFloat')
@@ -618,35 +566,35 @@ def add_fur(obj, points, face, flows, params):
     shade = node('GeometryNodeSetMaterial','Hair shading',370,429)
     shade.inputs['Material'].default_value = mat
     link(realize,0,shade,0)
-    dst = node('NodeGroupOutput','Dango',612,429)
+    dst = node('NodeGroupOutput','Ruirui',612,429)
     link(shade,0,dst,0)
     # Cycles needs a Curves object to retain the fine hairs in the final render.
-    fur = create_object(obj.users_collection[0], 'Dango | Groom', bpy.data.hair_curves.new('Dango | Fibres'))
+    fur = create_object(obj.users_collection[0], 'Ruirui | Groom', bpy.data.hair_curves.new('Ruirui | Fibres'))
     fur.parent = obj
     fur.data.materials.append(mat)
-    mod = fur.modifiers.new('Dango | Groom', 'NODES')
+    mod = fur.modifiers.new('Ruirui | Groom', 'NODES')
     mod.node_group = tree
     mod.show_viewport = False
 
 
 
 def whiskers(collection, rig, face):
-    curves = bpy.data.curves.new('Dango | Whiskers', 'CURVE')
+    curves = bpy.data.curves.new('Ruirui | Whiskers', 'CURVE')
     curves.dimensions = '3D'
     curves.resolution_u = 10
     curves.bevel_depth = .000158
     curves.bevel_resolution = 2
-    mat = bpy.data.materials.new('Dango | Ivory')
+    mat = bpy.data.materials.new('Ruirui | Ivory')
     mat.use_nodes = True
-    mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'].default_value = (.88,.80,.64,1)
+    mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'].default_value = (.98,.98,.97,1)
     curves.materials.append(mat)
-    hairs = create_object(collection, 'Dango | Whiskers', curves)
+    hairs = create_object(collection, 'Ruirui | Whiskers', curves)
     for side in (1,-1):
         for i, (x,y,z) in enumerate(face['follicles']):
             u=i/(len(face['follicles'])-1)
             phase=np.sin(i*4.39+side*.74)
             root=np.array([x-.00038,y,z*side])
-            length=.049+.035*np.sin(i*2.09+.61*side)**2+.011*(1-u)
+            length=.056+.034*np.sin(i*2.09+.61*side)**2+.011*(1-u)
             guide=root+[.015+.003*phase,.013-.021*u+.005*phase,side*length*.46]
             tip=root+[-.008-.012*u+.007*phase,.009-.038*u+.008*phase,side*length]
             mid = .25*(root+2*guide+tip)
@@ -680,12 +628,12 @@ def ear_tufts(collection, arm, points, joints, weights, grain, params):
     """Fine guides in the lower concha follow each rotating pinna."""
     rng = np.random.default_rng(17)
     for side, index, name in [(1,6,'Ear.L'), (-1,7,'Ear.R')]:
-        data = bpy.data.curves.new('Dango | Ear silk '+name[-1],'CURVE')
+        data = bpy.data.curves.new('Ruirui | Ear silk '+name[-1],'CURVE')
         data.dimensions = '3D'
         data.resolution_u = 5
         data.bevel_depth = .000081
         data.bevel_resolution = 1
-        data.materials.append(bpy.data.materials['Dango | Ivory'])
+        data.materials.append(bpy.data.materials['Ruirui | Ivory'])
         obj = create_object(collection,data.name,data)
         source = (params[:,3]<-.18)&((weights*(joints==index)).sum(axis=1)>.66)
         for j in np.flatnonzero(source):
@@ -718,7 +666,7 @@ def studio(collection, points):
     scene.render.resolution_x = scene.render.resolution_y = 1440
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = 'PNG'
-    scene.render.filepath = '//Dango.png'
+    scene.render.filepath = '//Ruirui.png'
     scene.view_settings.view_transform = 'AgX'
     scene.view_settings.look = 'AgX - Medium High Contrast'
     scene.world = bpy.data.worlds.new('Studio | Daylight')
@@ -808,8 +756,8 @@ def build(points, tri, joints, weights, rig, face, grain, params):
         raise RuntimeError('Run in standalone bpy or Blender background mode')
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
-    scene.name = 'Dango'
-    animal = bpy.data.collections.new('Dango')
+    scene.name = 'Ruirui'
+    animal = bpy.data.collections.new('Ruirui')
     props = bpy.data.collections.new('Portrait studio')
     for c in (animal, props):
         scene.collection.children.link(c)
@@ -834,19 +782,19 @@ def build(points, tri, joints, weights, rig, face, grain, params):
         raise ValueError('The exported topology or skeleton has changed')
     if not np.allclose(np.asarray(hairs.matrix_world), np.eye(4), atol=1e-5):
         raise ValueError('Whiskers offset from bind pose')
-    print(f'Dango: {len(points)} vertices, {len(tri)} triangles, 28 bones, max rest error {err:.3g} m')
+    print(f'Ruirui: {len(points)} vertices, {len(tri)} triangles, 28 bones, max rest error {err:.3g} m')
     arm.hide_set(True)
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
-    notes = bpy.data.texts.new('Dango | 使用说明')
-    notes.write("""团子 · 可编辑成年猫模型
+    notes = bpy.data.texts.new('Ruirui | 使用说明')
+    notes.write("""睿睿 · 可编辑成年猫模型
 
-在右上角展开 Dango，点亮 Dango | Rig 旁的眼睛，选中骨架后按 Ctrl+Tab 进入姿态模式。
+在右上角展开 Ruirui，点亮 Ruirui | Rig 旁的眼睛，选中骨架后按 Ctrl+Tab 进入姿态模式。
 骨骼按身体、脸、前腿、后腿、尾巴分组。每根骨骼的 web_index 对应网页骨骼编号。
 全选骨骼后按 Alt+R、Alt+G 和 Alt+S 还原姿态。
 
-使用顶点绘制修改 Calico 毛色层，眼鼻图案在已打包的 Dango | Eye and nose paint 图像中。
-绒毛使用 Dango | Groom 几何节点。视口预览默认关闭，渲染时可见，修改器中可调毛发密度。
+使用顶点绘制修改 Silver tabby 毛色层，眼鼻图案在已打包的 Ruirui | Eye and nose paint 图像中。
+绒毛使用 Ruirui | Groom 几何节点。视口预览默认关闭，渲染时可见，修改器中可调毛发密度。
 四只脚底使用与主网格连为一体的立体肉垫，Paw leather 属性控制皮革材质。\n胡须与眉须绑定在头骨，内耳绒毛曲线分别跟随两侧耳骨。
 Portrait studio 在编辑时隐藏。按 F12 可渲染柔光棚拍，灯光与相机均可调整。
 """)
@@ -864,7 +812,7 @@ def face_study(target,rig):
     scene.render.resolution_y=1040
     # Ease the lifted tail down behind the shoulders for the portrait.
     # Otherwise the tip lines up exactly between the ears in this view.
-    arm=bpy.data.objects['Dango | Rig']
+    arm=bpy.data.objects['Ruirui | Rig']
     bones=[arm.pose.bones[f'Tail.{i:02}'] for i in range(1,7)]
     saved=[b.matrix_basis.copy() for b in bones]
     rim=bpy.data.lights['Studio | Rim']
@@ -913,7 +861,7 @@ def pad_studies(target, rig):
         lamp.rotation_euler=(center-lamp.location).to_track_quat('-Z','Y').to_euler()
     scene.render.filepath=str(target.with_name('Blender-paw.png'))
     bpy.ops.render.render(write_still=True)
-    bpy.data.objects['Dango | Groom'].hide_render=True
+    bpy.data.objects['Ruirui | Groom'].hide_render=True
     material=bpy.data.materials.new('Matte clay')
     material.diffuse_color=(.73,.73,.73,1)
     scene.view_layers[0].material_override=material
@@ -925,7 +873,7 @@ def main():
     root = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source',nargs='?',type=Path,default=root/'output'/'pet-3d-studio'/'Mochi'/'Dango.npz')
-    parser.add_argument('target',nargs='?',type=Path,default=root/'output'/'pet-3d-studio'/'Mochi'/'Dango.blend')
+    parser.add_argument('target',nargs='?',type=Path,default=root/'output'/'pet-3d-studio'/'Mochi'/'Ruirui.blend')
     parser.add_argument('--render',action='store_true')
     args = parser.parse_args()
     source=load_source(args.source)
