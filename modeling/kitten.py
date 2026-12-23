@@ -15,7 +15,8 @@ WORK = Path(__file__).resolve().parents[2] / 'output' / 'pet-3d-studio' / 'Mochi
 WEB = Path(__file__).resolve().parents[1] / 'public' / 'models'
 # Keep all face landmarks in the same local frame as the eye/lip
 # fields. Translate the entire vault as one unit onto the thick ruff.
-HEAD_DROP = 22.
+HEAD_DROP = 7.36
+HEAD_SHIFT = 22. - HEAD_DROP
 BODY_DROP = 12.
 EYE_SLOPE = np.tan(np.deg2rad(7.4))
 YAW = np.deg2rad(7.25)
@@ -70,8 +71,10 @@ def orbital_skin(x,y,z,p,d):
     return d+(depth-skin-d)*w
 
 
-tail_path = np.array([[-159,208,0],[-204,222,0],[-244,249,0],[-271,290,0],
-                      [-278,339,0],[-268,387,0],[-238,425,0]],float)+[0,2,0]
+# The relaxed caudal column starts low at the sacrum, grows steeper
+# through the middle, then rolls forward at the distal joints.
+tail_path = np.array([[-157,214,0],[-204,217,0],[-249,235,0],[-282,270,0],
+                      [-290,316,0],[-278,364,0],[-244,398,0]],float)
 tail_spline=CubicSpline(np.arange(7),tail_path,bc_type='natural')
 tail_samples=tail_spline(np.linspace(0.,6.,49))
 
@@ -200,25 +203,48 @@ def head(x,y,z,p):
         return d
     return orbital_skin(x,y,z,p,d)
 
+# Sagittal landmarks of the pelvis, lumbar arch, floating ribs, deep
+# thorax and withers. Interpolate heights, not radii of adjacent balls.
+_sections = [-115,-88,-55,-31,-4,29,55,81,106,142]
+_profile = CubicSpline(_sections, np.array([
+    [243,256,265,267,264,257,255,256,246,237],
+    [134,139,142,138,129,121,119,123,135,164],
+    [62,63,62.5,63.5,64,65,67,66,59,46]]).T,bc_type='natural')
+
 def trunk(x,y,z,p):
-    # Continuous thoracolumbar section. A shallow arch across the
-    # saddle keeps the rib cage and pelvis from reading as two balls.
-    hip = 1-smooth(-106,-24,x)
-    shoulder = smooth(4,89,x)
-    breadth = p['rib']+(p['hip']-p['rib'])*hip+(p['ruff']-p['rib'])*shoulder
-    axis = 185+2.2*hip+3.4*shoulder
-    cap = (x-np.clip(x,-99,81))/78.
-    height = p['belly'] + 5.8*np.exp(-((x+12)/65)**2)-2.2*hip-2.4*shoulder
-    # Let the pouch sag behind the ribs, keeping the sternum higher.
-    bottom = p['belly']-4.4+5.7*np.exp(-((x+36)/48)**2)-4*shoulder
-    radius = bottom+(height-bottom)*smooth(157,183,y)
-    d = (np.sqrt(cap*cap+((y-axis)/radius)**2+(z/breadth)**2)-1)*77.
-    # The mane rises out of the breast, following the short neck.
-    d = join(d,tube(x,y,z,(91,194,0),(147,240,0),p['neck']+6,p['neck']),33.)
-    return d
+    # Softly clamp over the caps to keep the croup tangent continuous.
+    station=_sections[0]+np.logaddexp(0.,(x-_sections[0])/9.)*9.
+    station=_sections[-1]-np.logaddexp(0.,(_sections[-1]-station)/7.)*7.
+    roof,keel,width=np.moveaxis(_profile(station),-1,0)
+    width=width+(p['hip']-64)*(1-smooth(-88,-36,x))+(p['rib']-67)*smooth(0,52,x)
+    width+=(p['ruff']-59)*smooth(76,116,x)
+    keel+=p['belly']-119
+    axis=.5*(roof+keel)
+    end=(x-station)/np.where(x<0,63.,29.)
+    # The rib cage is deep with a fine sternum and ample shoulder.
+    width=width*(1-.108*(1-smooth(123,185,y))*smooth(-39,43,x))
+    body=(np.sqrt(end**2+((y-axis)/(.5*(roof-keel)))**2+(z/width)**2)-1)*66.
+    # Distinct dorsal cervical notch and a sweeping prosternum. The
+    # forward part of the throat has a longer radius than the nape.
+    neck=tube(x,y,z,(105,185,0),(158,248,0),p['neck']+.5,p['neck']-4.5)
+    breast=tube(x,y,z*1.12,(113,161,0),(150,220,0),34,36)
+    d=join(join(body,neck,18),breast,22)
+    # Preserve space beneath the occiput where the neck leaves the blades.
+    d+=4.1*np.exp(-((x-98)/20)**2)*smooth(217,251,y)
+    # Hand off to the original cranial insertion under the jaw and
+    # malar arch. Its registration is independent of the new thorax.
+    collar=tube(x,y-HEAD_SHIFT,z,(91,194,0),(147,240,0),p['neck']+6,p['neck'])
+    # Keep a continuous sternum on the centreline. The original
+    # insertion takes over sooner beneath the lateral jowls.
+    side=smooth(11,48,z)
+    return d+(collar-d)*smooth(118,153,x)*smooth(178-5*side,252-29*side,y)
 
 def neck_blend(x,y):
-    return 15+13*(1-smooth(145,185,x))*(1-smooth(235,278,y))
+    return 15+13*(1-smooth(144,186,x))*(1-smooth(235,278,y-HEAD_SHIFT))
+
+def axilla(x,y,z):
+    # Widen the fold above the knee and ease it off near the distal limb.
+    return (20+smooth(86,137,y)*(8+6*smooth(-22,79,x)))*(1-.53*smooth(180,247,y))*(.74+.26*smooth(9,33,np.abs(z)))
 
 def pad_profile(x,z,p):
     """Sole relief in mm, plus a continuous leather coordinate.
@@ -247,16 +273,25 @@ def pad_profile(x,z,p):
 def limbs(x,y,z,p):
     e = lambda *args:ball(x,y,z,*args)
     f,a = p['legZ'],p['thighZ']
-    fore = tube(x,y,z,(107,181,f),(88,121,f),p['arm']+9,p['arm'])
-    fore = join(fore,tube(x,y,z,(88,123,f),(109,24,f),p['arm']-1,p['wrist']),10)
-    # Lateral compression preserves the length of the hamstrings
-    # without the spherical outer haunch of a capsule.
-    thigh = e(-98,160,a-3,46,70,p['thigh'])
-    muscle = tube(x,y,(z-a)*1.18,(-104,179,0),(-75,120,0),31,25)
-    thigh = join(thigh,muscle,12)
-    shin = tube(x,y,(z-a)*1.09,(-78,124,0),(-131,72,0),22.5,p['ankle']+1.4)
-    rear = join(thigh,shin,11)
-    rear = join(rear,tube(x,y,z,(-131,72,a),(-110,20,a),p['ankle']+.6,p['ankle']),8)
+    # Scapula and triceps share the same oblique muscle sheet. Width
+    # opens into the ribs at the top, thinning toward the olecranon.
+    fore = tube(x,y,(z-f)*1.13,(108,186,0),(87,125,0),30,p['arm']+1.)
+    blade=e(94+.27*(y-170),181,f-3,35,59,28)
+    fore=join(fore,blade,13)
+    fore=join(fore,tube(x,y,z,(87,125,f),(109,24,f),p['arm']-.3,p['wrist']),14)
+    # A single swept broad thigh from the sloping pelvis into the
+    # forward stifle. The posterior edge converges into the Achilles
+    # tendon rather than ending in a shelf above the hock.
+    thigh=e(-104-.41*(y-164),168,a-8,48,68,p['thigh'])
+    knee=tube(x,y,(z-a)*1.25,(-104,182,0),(-70,121,0),33,22)
+    thigh=join(thigh,knee,16.)
+    web=e(-63+.48*(y-141),145,a-12,30,33,19)
+    thigh=join(thigh,web,24.)
+    ham=e(-131-.21*(y-141),146,a-5,26,63,22)
+    thigh=join(thigh,ham,16.)
+    shin=tube(x,y,(z-a)*1.04,(-74,121,0),(-131,72,0),21.4,p['ankle']+1.8)
+    rear=join(thigh,shin,13)
+    rear=join(rear,tube(x,y,z,(-131,72,a),(-110,20,a),p['ankle']+.9,p['ankle']),8)
     leg = np.minimum(fore,rear)
     px = np.where(x>0,x-117,x+103)
     pz = np.abs(z-np.where(x>0,f,a))
@@ -288,29 +323,29 @@ def tail_coordinate(x,y):
 
 def tail(x,y,z,p):
     d2,q=tail_coordinate(x,y)
-    return np.sqrt(d2+z*z)-p['tail']+2.25*ease5(0,6,q)-2.3*(1-ease5(0,1.5,q))
+    return np.sqrt(d2+z*z)-p['tail']+2.25*ease5(0,3,q)+4.0*ease5(.5,6.5,q)
 
 def field(x,y,z,p):
     z = np.abs(z)
-    d = join(trunk(x,y,z,p),limbs(x,y,z,p),15+12*smooth(15,90,x))
-    d = join(d,tail(x,y,z,p),16)
+    d = join(trunk(x,y,z,p),limbs(x,y,z,p),axilla(x,y,z))
+    d = join(d,tail(x,y,z,p),12)
     return join(d,head(x,y+HEAD_DROP,z,p),neck_blend(x,y))
 
 def volume(p,step):
     # Only evaluate each anatomical field in its padded support box.
-    lo = np.array([-313,-12,-96])
+    lo = np.array([-329,-12,-96])
     hi = np.array([262,466,96])
     lo = np.floor(lo/step)*step
     axes = [np.arange(a,b,step,dtype='f') for a,b in zip(lo,hi)]
     grid = np.full(tuple(map(len,axes)),80.,'f')
     for fn,start,end,k in [(trunk,(-215,42,-113),(210,326,105),15),
-                           (limbs,(-184,-12,-103),(163,240,103),15),
-                           (tail,(-312,142,-50),(-119,464,43),16),
+                           (limbs,(-184,-12,-103),(163,263,103),15),
+                           (tail,(-322,142,-50),(-119,464,43),12),
                            (head,(75,152,-92),(260,394,90),13)]:
         sl = tuple(slice(max(0,int((a-l)/step)), int((b-l)/step)+1) for a,b,l in zip(start,end,lo))
         x,y,z = np.ix_(*[a[s] for a,s in zip(axes,sl)])
         d = fn(x,y+HEAD_DROP if fn is head else y,np.abs(z),p)
-        if fn is limbs: k += 12*smooth(15,90,x)
+        if fn is limbs: k = axilla(x,y,z)
         if fn is head: k = neck_blend(x,y)
         grid[sl] = join(grid[sl],d,k)
     points,tris,_,_ = marching_cubes(grid,0,spacing=(step,)*3,gradient_direction='ascent',allow_degenerate=False)
@@ -325,15 +360,17 @@ def refine_edges(mesh, soles=False):
         # Long forearm edges would bridge the elbow during a deep stretch.
         x,y,z=mesh.vertices[edges].mean(axis=1).T
         lengths=np.linalg.norm(mesh.vertices[edges[:,0]]-mesh.vertices[edges[:,1]],axis=1)
-        selected=(x>13)&(x<171)&(y>18)&(y<178)&(lengths>10.)
+        selected=(x>13)&(x<171)&(y>18)&(y<178)&(lengths>8.)
+        selected |= (x>69)&(x<162)&(y>160)&(y<234)&(lengths>6.6)
         # Sub-millimetre nasal and lip tessellation and extra rings
         # around the pinnae, toe grooves and orbital boundary.
+        y=y-HEAD_SHIFT
         selected |= (x>177)&(y>208)&(y<287)&(lengths>3.18)
         ring=np.hypot((np.abs(z)-25.4)/18.,(y-257.1)/17.)
         selected |= (x>193)&(ring>.81)&(ring<1.26)&(lengths>1.78)
         selected |= (x>218)&(y<244)&(y>218)&(np.abs(z)<25)&(lengths>1.01)
         selected |= (x>110)&(y>275)&(lengths>4.25)
-        selected |= (np.abs(x)>85)&(y<29)&(lengths>3.1)
+        selected |= (np.abs(x)>85)&(y+HEAD_SHIFT<29)&(lengths>3.1)
     mid=np.full(len(edges),-1,dtype=np.int64)
     mid[selected]=len(mesh.vertices)+np.arange(selected.sum())
     v=np.vstack([mesh.vertices,mesh.vertices[edges[selected]].mean(axis=1)])

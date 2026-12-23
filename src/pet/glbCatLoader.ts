@@ -1053,13 +1053,15 @@ function bindDango(source: THREE.BufferGeometry,morph:PetMorphology,raw:CachedRa
   const p=source.getAttribute('position').array
   const masks=decode('_masks',4)
   const photo=new Float32Array(weld.length*2)
+  // Match the raised head and the undercoat's uNoseY + 20 mm axis.
+  const portraitRise=face.nose[1]+.020-.168
   for(let i=0;i<weld.length;i++){
     const x=p[3*i],y=p[3*i+1],z=p[3*i+2]
     const tail=1-smoothstep(-.195,-.164,x)
     masks[4*i]*=morph.furLength*(1+tail*(morph.tailFluff-1)*.2)
     photo[i*2]=clamp((x+.30)/.55,.01,.99)
     photo[i*2+1]=morph.photoProjection==='front'
-      ? .5+Math.atan2(z,y-.168-.088*smoothstep(.095,.17,x))/(2*Math.PI)
+      ? .5+Math.atan2(z,y-.168-portraitRise*smoothstep(.095,.17,x))/(2*Math.PI)
       : clamp(y/.44,.01,.99)
   }
   const positions=bind('position','position',3),normals=bind('normal','normal',3)

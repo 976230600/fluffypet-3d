@@ -311,8 +311,8 @@ export class PetSkeleton {
     // Load the rear haunches first. On a loaf both shoulder blades descend,
     // with a little extra width as the ribcage settles on the forelegs.
     const settle = dango ? smoothstep(0,0.30,turn) * (1-smoothstep(0.55,0.83,turn)) : 0
-    const hipDrop = dango ? .115 * sit + .116 * loaf - .018 * turn : (belly + (calico ? 0.003 : 0.009)) * rest - 0.045 * turn
-    const chestDrop = dango ? -.001 * sit + .108 * loaf - .005 * turn : 0.011 * sit + (belly + 0.001) * loaf - 0.037 * turn
+    const hipDrop = dango ? .1168 * sit + .124 * loaf - .026 * turn : (belly + (calico ? 0.003 : 0.009)) * rest - 0.045 * turn
+    const chestDrop = dango ? -.001 * sit + .113 * loaf - .010 * turn - .005*motion.reach : 0.011 * sit + (belly + 0.001) * loaf - 0.037 * turn
     const hip = add(r.pelvis, [
       (dango ? .043 : .035) * sit + .007 * loaf - (0.024 + 0.011 * sit) * stance + (dance?.hipShiftX ?? 0) * d * 0.55,
       -hipDrop + legRise + stance * (0.014 * (1 - rest) - 0.009 * sit) + hipBob + breath * 0.25 + bounce * (dango && bounce<0 ? .45-.245*sit : .45),
@@ -334,7 +334,7 @@ export class PetSkeleton {
       compose(rotX(.034*walk*cos(stride-.42)+(dance?.shoulderRoll ?? 0) * d * 0.68), rotZ(sit * (dango ? .25 : .24) + lean * 0.55 + (dango ? .013*walk*sin(pulse) : 0)))),
       1 + .08 * stance - .08 * sitLift, 1 + .06 * stance, 1 + girth + .045 * loaf + .18 * stance - .016 * sitLift)
     const spine = mix(hip, chest, 0.5)
-    spine[1] += lumbarWave + (dango ? .015 : .009) * sit + (dango ? .0097*(loaf-turn) : .005*loaf)
+    spine[1] += lumbarWave + (dango ? .015 : .009) * sit + (dango ? -.006*(loaf-turn)-.004*motion.reach : .005*loaf)
     spine[2]+=.0033*walk*cos(stride+.28)
     spine[2]-=side*(.012*turn+.009*leanIn)
     const spinePitch = Math.atan2(chest[1] - hip[1], chest[0] - hip[0]) -
@@ -354,7 +354,7 @@ export class PetSkeleton {
       0.0013 * sin(t * 1.7) + bob * 0.65
     if (dango) {
       head[0] -= .016 * sit - .005 * walk + .021*motion.reach
-      head[0] += .011*(loaf-turn)
+      head[0] += .016*(loaf-turn)
       head[1] += .033*motion.reach + .022*sit - .012*loaf - .004*walk - .024*snooze - .003*leanIn
     }
     head[0] += (0.009 - 0.021 * sit) * stance
@@ -495,6 +495,12 @@ export class PetSkeleton {
       // Anchor the lowest skinned vertex as the forearms fold.
       const floor=this.lowestY()
       for (const bone of this.matrices) bone.elements[13]-=floor*max(sleep,gather)
+    }
+    // A toe can dip just below the soles when a dance rolls a wrist.
+    // Raise the whole rig by that residual, preserving all joint frames.
+    if (dango && d>0 && turn===0 && this.contact) {
+      const penetration = -min(0,this.lowestY())
+      if (penetration>0) for (const bone of this.matrices) bone.elements[13]+=penetration
     }
     // A spin is a rigid world transform; never spin the hind legs twice.
     if (dance && d > 0) {
@@ -770,7 +776,7 @@ export class PetSkeleton {
         // humerus needs headroom to clear the floor in the sphinx pose.
         if(front){
           base[0]-=.047*(loaf-turn)-.042*reachFloor
-          base[1]+=.023*(loaf-turn)-.011*reachFloor
+          base[1]+=.023*(loaf-turn)-.006*reachFloor
         }
         const blade=sin(TAU*(phase-.091))
         const piston=front ? .00735 : .0028
@@ -780,7 +786,7 @@ export class PetSkeleton {
         // toe-off. The hock lags slightly as the digits start rising.
         const push=walk*smoothstep(.525,.769,phase)*(1-smoothstep(.743,.916,phase))
         base[0]+=(front ? .013*sit : 0)+walk*(front ? .245 : .215)*step
-        base[1]+=(front?0:.006*d*sit)+piston*blade*walk-(front ? .0015*cycle : 0)
+        base[1]+=(front?0:(.0066+.006*d)*sit+.008*(loaf-turn))+piston*blade*walk-(front ? .0015*cycle : 0)
         base[2]+=side*(front?.002*loaf:.003*rest)
         this.limbPose[i]={base,foot,pawFrame,fold:(front?loaf:rest)-turn,cycle,push,curl,walking:walk>0 && inp.weights[2]>.9}
         this.solveLeg(i)
@@ -860,17 +866,24 @@ export class PetSkeleton {
       const beat=d*sin((dance?.beatPhase??0)*PI-1.4*u)
       if(i===0){
         // A small sagittal flexion follows the rump, including during roll.
-        frame.multiply(bend.setFromAxisAngle(goal.set(0,0,1),.16*rest-.153*walk))
+        frame.multiply(bend.setFromAxisAngle(goal.set(0,0,1),-.043*rest+(1-rest)*(-.082+.139*walk+.034*sin(1.19*time))))
       } else {
         const az=(rest-turn)*(3.50*u-.093*sin(2*PI*u))+turn*reaction.roll.side*1.67*u+walk*.011*sin(.83*time-2.1*u)
           +u*((1-.72*rest+.27*turn)*wag+.16*(dance?.tailSwing??.8)*beat)
-        const clearance=.0199-.0021*u
+        // The taper needs less clearance when the cat is
+        // fully asleep. Clear the ribcage only during the actual turn.
+        const clearance=.0213-.0052*smoothstep(.02,.92,u)
+          -.0007*smoothstep(.78,1,inp.weights[1])+.004*smoothstep(0,.35,turn)*(1-smoothstep(.61,1,turn))
         const reach=clamp((floor+clearance-origin.y)/len,-1,1)
         const falling=max(-.89*sin(PI*(.94*u)),Math.asin(reach))
-        const moving=.455+.212*u*u-.028*sin(PI*u)+.028*u*sin(1.17*time-2.67*u)
-        const standing=(.302+2.15*u-.11*u*u)*(1-walk)+walk*moving+.062*wave*u*(1-walk)+u*(.035*pet+.06*beat)
+        // Tangents, not positions: a low proximal sweep, steepening
+        // shaft and a yielding distal hook. Transport preserves length.
+        const pitchWave=sin(1.19*time-3.42*u+.16*sin(.63*time))
+        const moving=.042+1.59*smoothstep(.04,1.08,u)+(.04+.121*u)*pitchWave
+        const alert=.145+2.29*smoothstep(-.02,1.13,u)+.146*wave*u
+        const standing=alert*(1-walk)+walk*moving+u*(.035*pet+.06*beat)
         const elevation=standing*(1-rest)+falling*rest
-        const balance=.109*rest*u*u*wave+(1-rest)*(.21*(1-walk)*smoothstep(0,.52,u)*sin(1.15*time-u*1.7+.46*sin(.78*time))+walk*.251*u*curl)
+        const balance=.109*rest*u*u*wave+(1-rest)*(.21*(1-walk)*smoothstep(0,.52,u)*sin(1.15*time-u*1.7+.46*sin(.78*time))+walk*.271*u*curl)
         goal.set(-cos(az)*cos(elevation),sin(elevation),sin(az)*cos(elevation)+balance).normalize()
         tangent.copy(seg).normalize().applyQuaternion(frame)
         frame.premultiply(bend.setFromUnitVectors(tangent,goal)).normalize()

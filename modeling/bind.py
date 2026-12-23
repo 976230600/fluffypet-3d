@@ -9,10 +9,10 @@ def anchors(p):
     fore = lambda s: [mm(107,182,s*f),mm(88,120,s*f),mm(109,28,s*f),mm(117,12,s*f)]
     rear = lambda s: [mm(-104,183,s*h),mm(-75,120,s*h),mm(-131,72,s*h),mm(-103,12,s*h)]
     rig = dict(pelvis=mm(-104,189,0),spine=mm(1.5,186.5,0),chest=mm(107,184,0),
-        neck=mm(138,220,0),head=mm(169,278-HEAD_DROP,0),jaw=mm(211.3,244-HEAD_DROP,0),
+        neck=mm(138,227,0),head=mm(169,278-HEAD_DROP,0),jaw=mm(211.3,244-HEAD_DROP,0),
         earL=mm(EAR_X,EAR_Y-HEAD_DROP,p['earGap']),earR=mm(EAR_X,EAR_Y-HEAD_DROP,-p['earGap']),
         tail=(tail_path*.001).tolist(),fl=fore(1),fr=fore(-1),hl=rear(1),hr=rear(-1),
-        legScale=1.095,chonk=1.,bellyY=.108,modelKey='dango')
+        legScale=1.095,chonk=1.,bellyY=.119,modelKey='dango')
     from scipy.optimize import brentq
     apex=APEX
     eye = lambda side: mm(apex,p['eyeY']-HEAD_DROP,side*p['eyeSep'])
@@ -74,11 +74,14 @@ def paint(m,p):
     # A moving cap over the outside of the scapula and hindquarter.
     # Preserve medial belly support and fade before the sacrum.
     lateral=smooth(21,53,az)
-    thigh=smooth(-166,-116,x)*(1-smooth(-80,-28,x))
-    scapula=smooth(42,94,x)*(1-smooth(117,164,x))
-    cap=lateral*(.84*thigh+.56*scapula)*(1-smooth(145,223,y))
+    thigh=smooth(-177,-124,x)*(1-smooth(-76,-20,x))
+    scapula=smooth(42,94,x)*(1-smooth(115,145,x))
+    cap=lateral*(.85*thigh+.6*scapula)*(1-smooth(145,223,y))
     leg=smooth(-25,22,trunkD-legD)*(1-smooth(135,204,y))
     leg=leg+(1-leg)*cap
+    # Leave the inguinal web mobile outside the midline while the
+    # medial flank rides with the lumbar body through deep flexion.
+    leg*=1.-smooth(88,139,y)*(1-smooth(11,31,az))*(1-smooth(-49,8,x))
     leg=np.maximum(leg,1-smooth(51,79,y))
     # Keep the axillary fold on the ribcage. Bone influence spreads
     # across the upper arm without dragging the medial belly into the elbow.
@@ -89,7 +92,7 @@ def paint(m,p):
     # thin medial axilla along with the rotating elbow during deep flexion.
     socket=smooth(87,157,y)*smooth(0,62,x)
     shoulderLayer=scapula*smooth(3,48,az)*(1-smooth(120,222,y))
-    leg+=(.72*shoulderLayer-leg)*socket
+    leg+=(.76*shoulderLayer-leg)*socket
     w*=1-leg[:,None]
     for front,s,k in [(True,1,14),(True,-1,17),(False,1,20),(False,-1,23)]:
         influence=leg*((x>0)==front)*(z*s>=0 if s==1 else z<0)
@@ -117,9 +120,9 @@ def paint(m,p):
     # Preserve the analytic neck gradient across large and small faces.
     # Averaging neighbours without area weights kinks this field where
     # a high-resolution cheek meets the sparser shoulder.
-    blur=.52*(1-smooth(120,177,y)*smooth(42,90,x))[:,None]
+    blur=.52*(1-smooth(103,154,y)*smooth(42,88,x))[:,None]
     for _ in range(4): w=(1-blur)*w+blur*(adj@w)/den
-    spread=(.55*smooth(62,103,y)*(1-smooth(165,222,y))*smooth(23,74,x)+.48*weight)[:,None]
+    spread=(.55*smooth(62,103,y)*(1-smooth(165,222,y))*smooth(23,74,x)*(1-smooth(111,144,x))+.48*weight)[:,None]
     for _ in range(7): w+=spread*((adj@w)/den-w)
     ind=np.argsort(-w,axis=1)[:,:4]
     val=np.take_along_axis(w,ind,axis=1)
@@ -195,7 +198,7 @@ def groom(m,p,tailW,seg,skull,ear):
     brow=smooth(265,293,y+HEAD_DROP)*smooth(170,207,x)
     faceFlow=np.stack([-1+face*.54,-.49+1.39*brow-.42*ruff,z*(.018-.009*ruff)],axis=1)
     sweep=np.stack([x*0-1.12,y*0-.96,z*.0015],axis=1)
-    lay = smooth(41,62,az)*smooth(124,155,x)*(1-smooth(189,210,x))*smooth(208,235,y)*(1-smooth(268,289,y))
+    lay = smooth(41,62,az)*smooth(124,155,x)*(1-smooth(189,210,x))*smooth(208,235,y-HEAD_SHIFT)*(1-smooth(268,289,y-HEAD_SHIFT))
     faceFlow+=lay[:,None]*(sweep-faceFlow)
     faceFlow=faceFlow*(1-ear[:,None])+np.stack([x*0-.24,y*0+1,np.sign(z)*.32],axis=1)*ear[:,None]
     comb=np.stack([.14+0*x,.84-.23*np.abs(t),np.sign(z)*(.16-1.24*t)],axis=1)
@@ -315,7 +318,7 @@ def build():
     # Reproject local subdivisions onto the alar cartilage and toe
     # creases; a linear split alone cannot recover these small hollows.
     v=m.vertices
-    select=(v[:,0]>222)&(v[:,1]>208)&(v[:,1]<249)&(np.abs(v[:,2])<30)&(lids[:,3]==0)
+    select=(v[:,0]>222)&(v[:,1]>208+HEAD_SHIFT)&(v[:,1]<249+HEAD_SHIFT)&(np.abs(v[:,2])<30)&(lids[:,3]==0)
     for _ in range(3):
         x,y,z=v[select].T
         fn=lambda xx:head(xx,y+.7+HEAD_DROP,np.abs(z),p)
@@ -324,11 +327,14 @@ def build():
     # Round the transition to the chin; preserve the philtrum, neck
     # and optical patch. Taper the lower outline in both projections.
     x,y,z=v.T
+    y=y-HEAD_SHIFT
     jaw=smooth(174,201,y)*smooth(130,176,x)*(1-smooth(204,235,y))*smooth(7,54,abs(z))
     v[:,1]+=jaw*9.4
     v[:,2]*=1-.063*jaw
     # Crown arc and the naturally flared, low-set pinna root.
-    v[:,1]+=2.32*smooth(280,300,y)*np.exp(-(z/21)**2-((x-164)/39)**2)
+    # Surface fitting settles the crown by roughly half a millimetre.
+    arch=2.65 if flags.scan else 2.10
+    v[:,1]+=arch*smooth(280,300,y)*np.exp(-(z/21)**2-((x-164)/39)**2)
     v[:,2]-=2.5*np.sign(z)*smooth(46,67,abs(z))*np.exp(-((y-292)/15)**2)
     if flags.scan:
         from scan_fit import conform

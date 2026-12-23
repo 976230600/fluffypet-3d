@@ -78,7 +78,8 @@ def check():
         lid = data['lids']
         uv = data['uv']
     x,y,z = v.T
-    mouth=(x>202)&(y>208)&(y<245)&(abs(z)<26)
+    fy=y-sculpt.HEAD_SHIFT
+    mouth=(x>202)&(fy>208)&(fy<245)&(abs(z)<26)
     mirror=cKDTree(v).query(v*[1,1,-1])[0]
     sym=np.percentile(mirror[~mouth],99)
     gap=2*float(sculpt.mouth_profile(1.4)[1])
@@ -94,7 +95,7 @@ def check():
     assert hollow < 3.2, hollow
     assert min(overhang)>.3 and max(overhang)<6.5,overhang
     assert .32<min(relief)<=max(relief)<.6
-    assert 6.7 < mesh.volume/1.e6 < 7.3
+    assert 6.0 < mesh.volume/1.e6 < 6.9
     assert mesh.is_volume and mesh.body_count==1 and mesh.euler_number==2
     assert sym<1 and max(np.abs(feet))<.01
     # Use the same midline and cheek landmarks as the web tests. Ears,
@@ -127,9 +128,9 @@ def check():
     arc = [max(z[(x>141)&(np.abs(hy-h)<1.8)]) for h in (245,270,290)]
     assert 2.4<dome<5.5 and 48<=muzzle<=56,(dome,muzzle)
     assert arc[1]-arc[0]>1 and 1<arc[1]-arc[2]<6,arc
-    assert 139<waist<149 and 140<hips<153 and waist<=hips and 145<shoulder<156,(waist,hips,shoulder)
+    assert 124<waist<136 and 134<hips<146 and waist+6<min(hips,shoulder) and 138<shoulder<148,(waist,hips,shoulder)
     assert 130<=width<=137 and 98<=height<=110,(width,height)
-    assert 1.31<=width/height<=1.45 and .84<=width/chest<=.92,(width,height,chest)
+    assert 1.31<=width/height<=1.45 and .88<=width/chest<=.95,(width,height,chest)
     # Match these slices to the calipers in the GLB regression suite.
     forehead = [max(x[(np.abs(z)<6)&(np.abs(hy-h)<1.8)]) for h in (290,305,315)]
     metatarsus = [np.ptp(z[(x<0)&(z>0)&(np.abs(y-h)<1.4)]) for h in (32,42,52)]
@@ -160,7 +161,7 @@ def check():
     lip = [sculpt.lip_height(w) for w in (0,4,8,12,14)]
     assert 1.5<max(lip)-min(lip)<3 and lip[3]<lip[2]
     cheek_y=y[np.argmax(np.where(cheek,z,-np.inf))]
-    assert 234<cheek_y<246 and cheek_y<eye_y-12
+    assert 234<cheek_y-sculpt.HEAD_SHIFT<246 and cheek_y<eye_y-12
     eye_plane_width=2*max(z[(x>141)&(np.abs(y-eye_y)<1.8)])
     assert 128<eye_plane_width<134 and width-eye_plane_width>1.4
     covered = face["lidCoverage"]
@@ -172,18 +173,32 @@ def check():
     edges=mesh.edges_unique
     a,b=v[edges[np.all(np.abs(z[edges])<1e-5,axis=1)]].transpose(1,0,2)
     back,belly=[],[]
-    for sample in range(-90,61,15):
+    for sample in range(-150,121,15):
         sel=(np.minimum(a[:,0],b[:,0])<sample)&(np.maximum(a[:,0],b[:,0])>=sample)
         u=(sample-a[sel,0])/(b[sel,0]-a[sel,0])
         column=a[sel,1]+u*(b[sel,1]-a[sel,1])
         back.append(max(column))
         belly.append(min(column))
-    assert 106<=min(belly)<=118 and min(belly)<belly[-1]-7, belly
-    assert max(back[3:8])>back[0]+3 and min(-np.diff(back,n=2))>-3,back
+    # A sagittal caliper separates the belly from the near and far thighs.
+    loin=max(back[6:11])
+    withers=max(back[14:16])
+    flank=max(belly[6:9])
+    sternum=min(belly[12:16])
+    assert 263<loin<271 and 251<withers<259 and crown>withers+50,back
+    assert 27<loin-back[0]<39 and np.diff(back[:7]).min()>0,back
+    assert 116<sternum<124 and 134<flank<144 and 12<flank-sternum<23,belly
     wrist=np.ptp(z[(x>80)&(x<135)&(y>30)&(y<60)&(z>0)])
     paw=np.ptp(z[(x>88)&(x<154)&(y<25)&(z>0)])
-    tip=np.ptp(z[(bone==13)&(y>400)])
-    assert 33<wrist<39 and 42<paw<45 and 31<tip<35
+    # Measure the bend of the tapered rest shaft at constant arc stations.
+    trail=np.array(rig['tail'])*1000
+    links=np.diff(trail,axis=0)
+    arc_length=np.linalg.norm(links,axis=1).sum()
+    chord=np.linalg.norm(trail[-1]-trail[0])
+    pitch=np.degrees(np.arctan2(links[:,1],-links[:,0]))
+    assert 280<arc_length<310 and chord/arc_length<.85
+    assert 0<pitch[0]<15 and pitch[-1]>110 and np.all(np.diff(pitch)<39)
+    tip=np.ptp(z[(bone==13)&(y>380)])
+    assert 30<wrist<36 and 42<paw<45 and 28<tip<31
     jets=check_transition(p)
     assert max(jets)<.001,jets
     # The luminance split is in sRGB under neutral light. Weight triangles
@@ -197,7 +212,7 @@ def check():
     u,t=np.clip(uv.mean(axis=1)*2048,0,2047).astype(int).T
     rgb=pixels[t,u]
     body_rgb=np.average(rgb[sel],weights=mesh.area_faces[sel],axis=0)
-    head=(xx>170)&(yy>214)&(yy<310)
+    head=(xx>170)&(yy>214+sculpt.HEAD_SHIFT)&(yy<310+sculpt.HEAD_SHIFT)
     face_rgb=np.average(rgb[head],weights=mesh.area_faces[head],axis=0)
     for colour in (body_rgb,face_rgb):
         assert 0 < colour[2]-colour[0] < 12,colour
@@ -210,7 +225,10 @@ def check():
     radius=sculpt.mouth_profile(z[mid])[1]
     depth=max(sculpt.lip_depth(dy,radius))
     assert 3.8<depth<5 and max(groom[mid,0])<.01
-    metrics = dict(body_rgb=body_rgb.tolist(),face_rgb=face_rgb.tolist(),lip_depth_mm=depth,mouth_gap_mm=gap,lip_skew_mm=skew,tail_segments=len(sculpt.tail_samples)-1,orbit_jet_residuals=jets,dark_coat_fraction=coverage,back_y_mm=back,abdomen_y_mm=belly,volume_litres=mesh.volume/1e6,
+    metrics = dict(tail_arc_mm=arc_length,tail_chord_ratio=chord/arc_length,tail_pitch_deg=pitch.tolist(),
+                   head_shift_mm=sculpt.HEAD_SHIFT,section_x_mm=list(range(-150,121,15)),
+                   loin_mm=loin,withers_mm=withers,sternum_mm=sternum,flank_mm=flank,
+                   tuck_mm=flank-sternum,croup_drop_mm=loin-back[0],body_rgb=body_rgb.tolist(),face_rgb=face_rgb.tolist(),lip_depth_mm=depth,mouth_gap_mm=gap,lip_skew_mm=skew,tail_segments=len(sculpt.tail_samples)-1,orbit_jet_residuals=jets,dark_coat_fraction=coverage,back_y_mm=back,abdomen_y_mm=belly,volume_litres=mesh.volume/1e6,
                    forearm_width_mm=wrist,front_paw_width_mm=paw,tail_tip_width_mm=tip,
                    vertices=len(v),triangles=len(mesh.faces),watertight=bool(mesh.is_watertight),
                    components=int(mesh.body_count),euler=int(mesh.euler_number),symmetry_p99_mm=sym,

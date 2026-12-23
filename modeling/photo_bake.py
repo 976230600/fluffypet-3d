@@ -7,6 +7,7 @@ luminance pyramid is normalized over valid fur (no out-of-mask bleed).
 import json
 from pathlib import Path
 import numpy as np
+from kitten import HEAD_SHIFT
 from PIL import Image, ImageDraw
 from scipy.interpolate import RBFInterpolator
 from scipy.ndimage import distance_transform_edt, map_coordinates
@@ -164,15 +165,21 @@ class Projection:
         # Match the rounded sides in a slightly elevated camera and mirror
         # with a small longitudinal phase offset on the unseen side.
         body=(1-ramp(.08,.46,tail))*ramp(-166,-138,x)*(1-ramp(102,143,x))
-        side=ramp(26,63,a)*ramp(115,151,y)*(1-ramp(215,256,y))
-        layer('638',.88*body*side,x+2.15*np.sin(.071*y)*np.sign(z),y,'638')
-        layer('632',.88*body*ramp(197,244,y),x,z,'632')
-        layer('v23',.42*body*(1-ramp(115,138,y))*(1-ramp(19,49,a))*(1-ramp(43,81,abs(x))),210+x,568+1.4*z)
+        # Register the upper flank to the raised tuck and the narrowing
+        # croup. Leave the gauntlet and socks fixed in ground space.
+        tuck=1-ramp(-45,48,x)
+        rib_y=y-(10+16*tuck)*(1-ramp(119,210,y))+10*(1-ramp(-142,-82,x))*ramp(162,229,y)
+        side=ramp(24,58,a)*ramp(118,156,y)*(1-ramp(213,255,y))
+        layer('638',.88*body*side,x+2.15*np.sin(.071*rib_y)*np.sign(z),rib_y,'638')
+        layer('632',.88*body*ramp(198,244,y),x,z*1.06,'632')
+        layer('v23',.42*body*(1-ramp(115,138,rib_y))*(1-ramp(19,49,a))*(1-ramp(43,81,abs(x))),210+x,568+1.4*z)
         sleeve=ramp(62,86,x)*(1-ramp(120,153,x))*ramp(31,59,y)*(1-ramp(119,156,y))
         layer('arm',sleeve*.7,186+.60*y,245-.169*y+.43*(x-99))
         layer('tail',tail*.42,351+13*np.sin(.1*y),282+z*.52)
+        y=y-HEAD_SHIFT*ramp(107,166,x)*ramp(115,211,y)
         chest=ramp(108,146,x)*ramp(108,150,y)*(1-ramp(192,215,y))
         layer('collar',chest*.81,-z,y,'collar')
+        y=pts[:,1]*1000-HEAD_SHIFT
         ear=ramp(284,310,y)*ramp(29,50,a)*(1-ramp(169,187,x))
         layer('ear',ear*.63,135-(a-49)-.41*(y-298),93-.93*(y-286))
         layer('637',ear*.66*(1-ramp(142,155,x)),162+(a-48),305-.92*(y-307))

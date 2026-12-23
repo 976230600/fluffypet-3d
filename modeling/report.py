@@ -1,4 +1,4 @@
-"""Render the measured V5 geometry and optical sections locally."""
+"""Render the measured V6 geometry and optical sections locally."""
 from pathlib import Path
 import json
 import numpy as np
@@ -6,7 +6,7 @@ from kitten import WORK
 
 
 def path(y,scale=1):
-    return ' '.join(f'{32+i*72},{306-h*scale:.3f}' for i,h in enumerate(y))
+    return ' '.join(f'{32+i*724/(len(y)-1)},{306-h*scale:.3f}' for i,h in enumerate(y))
 
 
 def run():
@@ -23,12 +23,12 @@ def run():
         a=q[:,0]*c+q[:,2]*s
         return ''.join(f'<circle cx="{363+9*x:.2f}" cy="{240-9*y:.2f}" r="1.8"/>' for x,y in zip(a,q[:,1]))
     html=f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-    <title>睿睿 V5 · 模型截面</title><style>
+    <title>睿睿 V6 · 模型截面</title><style>
     body{{max-width:830px;margin:4vh auto;padding:0 20px 50px;font:16px/1.6 system-ui;color:#28342f;background:#f6f5f0}}
     svg{{display:block;width:100%;background:white;border-radius:20px}}a{{color:#34614c}}button{{padding:7px 16px}}
     section{{margin-top:32px}}text{{fill:#4e554e;font-size:15px}}</style>
     <a href="comparison.html">回到对照页</a>
-    <h1>睿睿 V5 · 模型截面</h1><p>闭合主体有 {g['vertices']:,} 个几何顶点和 {g['triangles']:,} 个三角面。眼球独立于身体，头骨转动时一起运动。</p>
+    <h1>睿睿 V6 · 模型截面</h1><p>闭合主体有 {g['vertices']:,} 个几何顶点和 {g['triangles']:,} 个三角面。眼球独立于身体，头骨转动时一起运动。</p>
     <section><h2>上眼睑与下眼睑</h2>
     <p>从眼轴左右 0.75 毫米的薄片取样。灰点是脸部和眼窝的真实顶点，蓝线标示透明角膜的球弧，绿色是凹面虹膜。鼻尖朝右。</p>
     <p><button onclick="shift(0)">睁眼</button> <button onclick="shift(1)">闭眼</button> <button onclick="shift(2)">眯眼</button></p>
@@ -39,7 +39,7 @@ def run():
     <text x="480" y="214">上睑遮盖 {g['iris_top_coverage']*100:.2f}%</text>
     <text x="480" y="244">前房深度 {g['aqueous_depth_mm']:.2f} 毫米</text>
     <text x="480" y="274">鼻尖前伸 {g['nose_projection_mm']:.2f} 毫米</text></svg></section>
-    <section><h2>脊背与腹部</h2><p>从后腰到胸前，每隔 15 毫米测一个中线截面，折线只表示高度变化。沿中缝测得腹底最低 {min(g['abdomen_y_mm']):.2f} 毫米。</p>
+    <section><h2>脊背与腹部</h2><p>从尾根到肩颈，每隔 15 毫米测一个中线截面，折线只表示高度变化。沿中缝测得腹底最低 {min(g['abdomen_y_mm']):.2f} 毫米。</p>
     <svg viewBox="0 0 788 336"><polyline points="{path(g['back_y_mm'])}" fill="none" stroke="#436149" stroke-width="4"/>
     <polyline points="{path(g['abdomen_y_mm'])}" fill="none" stroke="#a76642" stroke-width="4"/>
     <text x="28" y="299">后腰</text><text x="710" y="299">胸前</text><path d="M32 306H752" stroke="#969993"/></svg>

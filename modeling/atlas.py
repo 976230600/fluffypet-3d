@@ -6,7 +6,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from scipy.ndimage import distance_transform_edt
 from PIL import Image
-from kitten import WORK
+from kitten import WORK, HEAD_SHIFT
 import coat
 
 SIZE=2048
@@ -53,6 +53,7 @@ def portrait_chart(v,tri,lids,uv):
     result=uv.copy()
     result[:,:,1]*=.668
     x,y,z=v[tri].transpose(2,0,1)
+    y=y-HEAD_SHIFT*.001
     face=np.all((x>.194)&(y>.201)&(y<.302)&(np.abs(z)<.055)&(np.abs(lids[tri,3])<=1),axis=1)
     result[face,:,0]=.5-z[face]/.349
     result[face,:,1]=.834-(y[face]-.2515)/.349
@@ -63,7 +64,7 @@ def fibres(points,flow):
     # Filter along the groomed hair direction in millimetres. Octaves
     # have independent seeds, with no periodic screen or UV-space grid.
     direction=flow/np.maximum(.01,np.linalg.norm(flow,axis=1,keepdims=True))
-    p=points*1000
+    p=coat.rest_frame(points)
     def octave(scale,seed):
         q=p*scale
         return sum(coat.field(q+i*direction,seed) for i in (-1.44,-.72,0,.72,1.44))*.2
@@ -140,7 +141,7 @@ def bake(v,tri,uv,face,tail,weight,phase,lids,flow,photos=None):
         # Fine wisps, stable in bind space across island borders.
         fibre,speck=fibres(pts,interp(flow))
         x,y,z=pts.T*1000
-        brow=coat.ramp(263,278,y)*coat.ramp(163,203,x)*(1-coat.ramp(18,28,np.abs(z)))
+        brow=coat.ramp(263,278,y-HEAD_SHIFT)*coat.ramp(163,203,x)*(1-coat.ramp(18,28,np.abs(z)))
         # Scattered silver guard hairs break up the charcoal forehead fork.
         rgb=coat.mix(rgb,[.46,.47,.49],brow*.38*coat.ramp(.17,.85,fibre))
         if project:

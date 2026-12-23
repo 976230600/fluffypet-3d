@@ -563,8 +563,9 @@ void main() {
   vec3 lateral = stroke - n * dot(stroke, n) - flow * dot(stroke, flow);
   vec3 combed = normalize(flow + lateral * (1.54 * brushMix));
   float lift = mix(0.26 + 0.24 * aSeed.y + 0.11 * guard, 0.10, brushMix);
-  float velvet=uDango*smoothstep(.172,.234,bindPos.y)*smoothstep(.082,.139,bindPos.x);
-  float cheek=velvet*smoothstep(.032,.056,abs(bindPos.z))*(1.-smoothstep(.250,.297,bindPos.y));
+  float portraitY=bindPos.y-(uNoseY-.2386);
+  float velvet=uDango*smoothstep(.172,.234,portraitY)*smoothstep(.082,.139,bindPos.x);
+  float cheek=velvet*smoothstep(.032,.056,abs(bindPos.z))*(1.-smoothstep(.250,.297,portraitY));
   // Dense short down lifts the outline. Long hairs follow the grain,
   // with shorter upright fibres on the cheeks and at the breast.
   float plush=uDango*smoothstep(.008,.034,bindPos.y)*(1.-velvet+.74*cheek);
@@ -575,7 +576,7 @@ void main() {
   // The broad cheek follows the jaw towards the throat. Lay the outer
   // coat down on this arc without flattening the bib or the ear tufts.
   float fringe = cheek*smoothstep(.054,.068,abs(bindPos.z))*
-    smoothstep(.212,.234,bindPos.y)*(1.-smoothstep(.189,.211,bindPos.x))*
+    smoothstep(.212,.234,portraitY)*(1.-smoothstep(.189,.211,bindPos.x))*
     smoothstep(.127,.155,bindPos.x);
   lift*=1.-.42*fringe;
   lift=mix(lift,.32+.16*aSeed.y,feather);
@@ -922,8 +923,9 @@ export class PetFurSystem {
       const toeDensity = surface.rig.modelKey === 'dango'
         ? 1 + 9.4 * (1 - THREE.MathUtils.smoothstep(height, .006, .015)) : 1
       // More, finer roots on the cheeks, orbital roll and ear fringe.
-      const portrait=surface.eyes && height>.199 && positions[3*i0]>.132
-        ? (Math.abs(surface.lids![i0*4+3])>.018 ? 10.4 : height>.287 ? 2.1 : 1.8) : 1
+      const portraitY=height-(surface.face.nose[1]-.2386)
+      const portrait=surface.eyes && portraitY>.199 && positions[3*i0]>.132
+        ? (Math.abs(surface.lids![i0*4+3])>.018 ? 10.4 : portraitY>.287 ? 2.1 : 1.8) : 1
       const weight = portrait * toeDensity * (avgFurLen > 0.7 ? 1.15 : 1.0) * bellyBoost * (furParams[i0*4+3] < -.075 ? 2.8 : 1)
       totalArea += area * weight
       cdf[t] = totalArea

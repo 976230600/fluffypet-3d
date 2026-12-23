@@ -5,14 +5,14 @@ from pathlib import Path
 import json
 import numpy as np
 from scipy.optimize import least_squares
-from kitten import HEAD_DROP, EAR_Y, head
+from kitten import HEAD_DROP, HEAD_SHIFT, EAR_Y, head
 from orbits import APEX, IRIS, YAW
 
 def residual(a):
     sep,y,rx,ry,nose_x,nose_y,ear_gap,spread,end,base=a
     # Fit coupled widths, clearances and projection instead of varying
     # the eye centres independently. All dimensions are millimetres.
-    return [2*rx-23., 2*ry-19.52, 2*(sep-rx)-27.8, y-HEAD_DROP-257.1,
+    return [2*rx-23., 2*ry-19.52, 2*(sep-rx)-27.8, y-HEAD_DROP-HEAD_SHIFT-257.1,
             nose_x-APEX-19.6, y-nose_y-18.50, 2*base-46.8,
             2*(ear_gap-base)-39.2, ear_gap+spread-69.0, end-EAR_Y-52.65]
 
@@ -27,9 +27,9 @@ def run():
     p["whisker"]=17.5
     p["upperLidDrop"]=.78
     p["tipSplay"]=2.5
-    p.update(neck=51.5,ruff=69.2,hip=69.4,rib=72.5,belly=74.8,
-             arm=21.1,wrist=16.9,thigh=31.4,ankle=15.9,paw=21.4,
-             foot=21.95,tail=18.6,jaw=21.5)
+    p.update(neck=51.5,ruff=59.,hip=63.,rib=67.,belly=119.,
+             arm=20.,wrist=15.55,thigh=30.,ankle=14.7,paw=21.4,
+             foot=21.95,tail=21.,jaw=21.5)
     assert IRIS<p['eyeRx'] and p['eyeSep']>2*p['eyeRx']
     assert 0<YAW<.3
     # Check the forehead and the nose on the same orbital field that

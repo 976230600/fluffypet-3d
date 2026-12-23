@@ -94,7 +94,9 @@ try {
   browser.on('exit',code=>fail(new Error('Browser exited '+code)))
   timer=setTimeout(()=>fail(new Error('Chromium timing run timed out')),155000)
   const data=await received
+  data.glbBytes=assets.get('/models/dango.glb').byteLength
   console.log(JSON.stringify(data,null,2))
+  assert.ok(data.glbBytes<=5_200_000 && data.fps>=55,'Check V6 web payload and hardware frame budget')
   assert.ok(data.hits>2000 && data.pickMs<1 && data.floorMs<1 && data.groupsMs<1 && data.glError===0)
 }finally{
   clearTimeout(timer)

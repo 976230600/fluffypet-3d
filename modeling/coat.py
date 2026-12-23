@@ -1,5 +1,6 @@
 """Ruirui's silver pattern in rest coordinates. Both renderers read this bake."""
 import numpy as np
+from kitten import HEAD_SHIFT
 from numpy import sin, cos, exp, hypot, maximum as mx, minimum as mn
 
 
@@ -30,6 +31,13 @@ def field(p,seed):
     return result
 
 
+def rest_frame(points):
+    """Carry the fine fibre signal with the registered head and throat."""
+    p=points*1000
+    p[:,1]-=HEAD_SHIFT*ramp(72,154,p[:,0])*ramp(154,214,p[:,1])
+    return p
+
+
 def paint(points, face, tail, tailweight, segment):
     x,y,z=points.T*1000
     foot_y=y.copy()
@@ -46,7 +54,7 @@ def paint(points, face, tail, tailweight, segment):
     ripple=2.6*sin(.096*x+.07*z)*sin(.12*y-.04*z)+1.25*sin(.19*y+.18*z+.22*x)+.74*sin(.56*x-.43*y+.35*z)
     # Periodic modulation is especially visible in the dark saddles.
     # Break up both band edges and pigmentation in rest-space instead.
-    pos=points*1000
+    pos=rest_frame(points)
     speckle=field(.231*pos,1669)+.52*field(.486*pos,277)
     wisps=field(.168*pos,5819)
     # Smoky guard hairs over the pale silver undercoat. Avoid flat

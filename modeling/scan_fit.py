@@ -9,7 +9,7 @@ import trimesh
 from scipy.interpolate import RBFInterpolator
 from scipy.spatial import cKDTree
 from scipy.sparse import coo_matrix
-from kitten import smooth, WORK
+from kitten import smooth, WORK, HEAD_SHIFT
 
 
 def registered(path, p):
@@ -32,7 +32,7 @@ def registered(path, p):
         [157,590,.531,185,227,58], [634,590,.543,185,227,-58],
         [425,665,.718,226,222,0]])
     src=np.c_[(keys[:,0]-540)/800,1-keys[:,1]/800,keys[:,2]]
-    dst=keys[:,3:]
+    dst=keys[:,3:]+[0,HEAD_SHIFT,0]
     a,b=src.mean(0),dst.mean(0)
     U,s,V=np.linalg.svd((src-a).T@(dst-b))
     rot=U@V
@@ -53,6 +53,7 @@ def conform(m, lids, path, p):
     v=m.vertices.view(np.ndarray)
     x,y,z=v.T
     a=np.abs(z)
+    y=y-HEAD_SHIFT
     orbit=np.hypot((a-25.4)/23,(y-257.1)/21)
     weight=smooth(128,165,x)*smooth(196,220,y)
     weight*=1-smooth(199,222,x)*(1-smooth(26,47,a))
