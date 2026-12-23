@@ -26,10 +26,13 @@ def anchors(p):
             x=brentq(lambda u:head(u,y+.7,z,p),197.,248.)
             roots.append(mm(x,y-HEAD_DROP,z))
     shape = [p['eyeRx']*.001,p['eyeRy']*.001,EYE_SLOPE*p['eyeRx']/p['eyeRy']]
+    arc=np.linspace(0,np.pi,513)
+    _,upper=lid_curve(np.cos(arc),np.sin(arc),p)
     face = dict(eyeL=eye(1),eyeR=eye(-1),eyeShapeL=shape,eyeShapeR=shape,eyeRadius=shape[0],
         nose=mm(p['noseX'],p['noseY']-HEAD_DROP,0),whiskerL=roots[5],whiskerR=[*roots[5][:2],-roots[5][2]],
-        follicles=roots, noseSize=[.0144,.0087], earYaw=np.arctan(.66),
-        corneaDepth=CHAMBER*.001, orbitAngle=YAW, globeRadius=R*.001, irisRadius=IRIS*.001, lidCoverage=(1-LID_CREST)/2,
+        follicles=roots, noseSize=[.0126,.00755], earYaw=np.arctan(.66),
+        corneaDepth=CHAMBER*.001, orbitAngle=YAW, globeRadius=R*.001, irisRadius=IRIS*.001, lidCoverage=(IRIS-upper.max())/(2*IRIS),
+        upperLidDrop=.001*p['upperLidDrop'],tipSplay=p['tipSplay'],
         pinna=[p['earEnd']-EAR_Y,p['earGap'],p['earSpread'],p['earBase']],
         lidColor=[.111,.068,.047])
     return rig,face
@@ -138,7 +141,7 @@ def groom(m,p,tailW,seg,skull,ear):
     # Lay the short flank of the cheek smoothly below the orbital rim.
     length-=.058*skull*smooth(34,49,az)*smooth(169,203,x)*np.exp(-((y-268)/16.)**2)
     length+=.088*smooth(190,209,x)*np.exp(-((eyeV-1.1)/.32)**2-eyeU**2)
-    length=length*(1-ear)+(.235+.49*smooth(342,355,y))*ear
+    length=length*(1-ear)+(.245+.44*smooth(338,350,y))*ear
     # Gentle temple fringe through the transition from ruff to ear hair.
     length+=.095*skull*smooth(42,54,az)*np.exp(-((y-296)/12)**2)
     h,u,v,w=ear_frame(x,y,az,p)
@@ -148,7 +151,7 @@ def groom(m,p,tailW,seg,skull,ear):
     opening=(1-smooth(.78,1.,np.abs(t)))*smooth(.08,.3,h)*(1-smooth(.53,.86,h))
     source=smooth(.02,.51,m.vertex_normals[:,0])*smooth(137,149,x)*(1-smooth(172,184,x))
     tuft=opening*source*(.39+.61*smooth(.21,.77,np.abs(t)))
-    length+=tuft*1.18
+    length+=tuft*1.36
     # Guard hairs fan below the malar shelf and along the soft dewlap,
     # leaving both the follicle rows and the active lip margin short.
     length+=.27*skull*smooth(226,240,y)*(1-smooth(240,248,y))*smooth(160,201,x)
@@ -252,8 +255,8 @@ def write_glb(points,tri,normals,uv,ind,val,params,grain,lids,blink,smile,rig,fa
                 from orbits import basis
                 local=(v-face['eyeL' if side==1 else 'eyeR'])@basis(side).T*1000
                 r=np.linalg.norm(local[:,:2],axis=1)
-                colors=np.tile([.31,.38,.21],(len(v),1))
-                colors[(local[:,0]/4.84)**2+(local[:,1]/7)**2<1]=[.006,.009,.006]
+                colors=np.tile([.28,.32,.14],(len(v),1))
+                colors[(local[:,0]/6.95)**2+(local[:,1]/7.95)**2<1]=[.006,.009,.006]
                 colors[r>10.8]=[.028,.033,.018]
                 attrs['COLOR_0']=acc(colors.astype('f'))
             layers.append(dict(attributes=attrs,indices=acc(t.ravel(),True),material=1+i))
@@ -278,10 +281,10 @@ def build():
         data=np.load(WORK/'sculpt.npz')
         base=trimesh.Trimesh(data['v'],data['t'],process=False)
     else:
-        base=mesh(p,1.22,103000)
+        base=mesh(p,1.22,107000)
         np.savez(WORK/'sculpt.npz',v=base.vertices,t=base.faces)
     rig,face=anchors(p)
-    m,lids=socket(base,face)
+    m,lids=socket(base,face,p)
     # Reproject local subdivisions onto the alar cartilage and toe
     # creases; a linear split alone cannot recover these small hollows.
     v=m.vertices
@@ -301,10 +304,31 @@ def build():
     active=lids[:,3]!=0
     ind[active]=[4,0,0,0]
     val[active]=[1,0,0,0]
-    params[active,0]=.253*(1-smooth(.49,.82,np.abs(lids[active,3])))
+    # Carry the cheek nap right up to the wet margin. Along the rim
+    # the comb sweeps laterally, away from the centre of the cornea.
+    from orbits import basis
+    for side in (1,-1):
+        sel=active&(v[:,2]*side>0)
+        axes=basis(side)
+        pole=1000*np.array(face['eyeL' if side==1 else 'eyeR'])
+        local=(v[sel]-pole)@axes.T
+        u,k,d=local.T
+        edge=orbital_field(u,k,p)[0]
+        envelope=smooth(.02,.42,np.abs(lids[sel,3]))
+        length=(.143+.136*smooth(.73,4.4,edge))*smooth(.415,.714,edge)
+        params[sel,0]+=envelope*(length-params[sel,0])
+        tangent=np.c_[np.abs(k),-np.sign(k)*u,0*u]@axes
+        tangent+=.28*np.c_[u,k,0*u]@axes
+        normal=m.vertex_normals[sel]
+        tangent-=np.sum(tangent*normal,axis=1)[:,None]*normal
+        tangent/=np.maximum(.00001,np.linalg.norm(tangent,axis=1,keepdims=True))
+        grain[sel]+=(tangent-grain[sel])*envelope[:,None]
+        grain[sel]/=np.maximum(.00001,np.linalg.norm(grain[sel],axis=1,keepdims=True))
+    params[np.abs(lids[:,3])>=1,0]=0
     params[active,1:]=0
     blink,smile=[lid_target(xyz,face,lids,k) for k in (0,1)]
     pigment=coat.paint(xyz,face,tail_path,regions[0],regions[1])
+    pigment=atlas.lid_velvet(pigment,xyz,lids,face).astype('f')
     if flags.reuse_uv:
         old=np.load(WORK/'atlas.npz')
         assert np.array_equal(old['t'],tri)

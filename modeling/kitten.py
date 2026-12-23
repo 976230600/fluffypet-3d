@@ -16,9 +16,58 @@ WEB = Path(__file__).resolve().parents[1] / 'public' / 'models'
 # fields. Translate the entire vault as one unit onto the thick ruff.
 HEAD_DROP = 22.
 BODY_DROP = 12.
-EYE_SLOPE = np.tan(np.deg2rad(11.2))
+EYE_SLOPE = np.tan(np.deg2rad(12.4))
+YAW = np.deg2rad(7.25)
+R, APEX, IRIS = 18.25, 218.35, 11.85
+FLOOR_OFFSET = .7
 EAR_X, EAR_Y = 153., 300.
-LID_CREST = .64
+def ease5(a,b,x):
+    s=np.clip((x-a)/(b-a),0.,1.)
+    return s**3*(10+s*(6*s-15))
+
+def lid_curve(c,s,p):
+    """Polar outline in the tangent plane of the corneal pole."""
+    scale=1-(.039*c*s-.012)*c*s
+    u=p['eyeRx']*scale*c
+    # Relax the upper arch without moving either corner or the lower
+    # lid. The cubic has zero first and second derivative at the join.
+    drop=p['upperLidDrop']*np.maximum(s,0.)**3
+    return u,p['eyeRy']*scale*s+EYE_SLOPE*u-1.35*ease5(.4,1,-c)-.69*s*s-drop
+
+def orbital_field(u,v,p):
+    """Signed radial distance and skin height relative to the globe.
+    Shared by the implicit sculpt, the tessellator and the lid rig.
+    The edge meets the glass, then gains thickness under the fur.
+    """
+    a,b=u/p['eyeRx'],(v-EYE_SLOPE*u)/p['eyeRy']
+    radial=np.maximum(1.e-6,np.hypot(a,b))
+    c=a/radial
+    # Recover the angle of the tear duct using a fixed point iteration.
+    for _ in range(7):
+        s2=np.maximum(0.,1-c*c)
+        drop=p['upperLidDrop']*np.where(b>0,s2**1.5,0.)
+        b=(v-EYE_SLOPE*u+1.35*ease5(.4,1,-c)+.69*s2+drop)/p['eyeRy']
+        radial=np.maximum(1.e-6,np.hypot(a,b))
+        c=a/radial
+    h,k=lid_curve(c,b/radial,p)
+    distance=((u-h)*c+(v-k)*b/radial)
+    radius2=h*h+k*k
+    sag=np.sqrt(R*R-radius2)-R
+    t=np.maximum(distance,0.)
+    return distance,sag+.405+.73*(1-np.exp(-t/1.24))+(.54+.102*ease5(0,8,v))*t
+
+def orbital_skin(x,y,z,p,d):
+    """Blend *before* meshing. No lid-specific relief is added afterwards.
+    Both derivatives of the blend vanish on the outer transition.
+    """
+    dx,dz=x-APEX,z-p['eyeSep']
+    u=dz*np.cos(YAW)-dx*np.sin(YAW)
+    v=y-p['eyeY']-FLOOR_OFFSET
+    depth=dx*np.cos(YAW)+dz*np.sin(YAW)
+    gap,skin=orbital_field(u,v,p)
+    w=(1-ease5(.32,9.8,gap))*ease5(-24.,-13.,depth)
+    return d+(depth-skin-d)*w
+
 
 tail_path = np.array([[-159,208,0],[-204,222,0],[-244,249,0],[-271,290,0],
                       [-278,339,0],[-268,387,0],[-238,425,0]],float)-[0,BODY_DROP,0]
@@ -45,8 +94,8 @@ def ear_frame(x,y,z,p):
     # outwards, leaving a small recurved pocket near the lower outer edge.
     h = np.clip((y-EAR_Y)/(p['earEnd']-EAR_Y),0,1)
     seat = 1-smooth(271,310,y)
-    v = z-p['earGap']-p['earSpread']*h+10.7*seat
-    w = 5.15+(p['earBase']-5.15)*(1-h**1.06)
+    v = z-p['earGap']-p['earSpread']*h+p['tipSplay']*h*(1-h)+5.7*seat
+    w = 6.5+(p['earBase']-6.5)*(1-h**1.06)
     u = x-EAR_X-7.5*h+.66*v-5*seat
     return h,u,v,w
 
@@ -62,14 +111,14 @@ def pinna(x,y,z,p):
     helix = np.exp(-((t+.29+.43*h)/.145)**2-((h-.26)/.31)**2)
     fold = np.exp(-((t-.73)/.12)**2-((h-.30+.1*t)/.09)**2)
     mid = depth*(rim-.62)+1.25*roll+2.4*pocket-2.3*fold+1.75*helix
-    thickness = 2.56+2.1*(1-h)+1.45*rim*(1-h)
+    thickness = 3.18+2.6*(1-h)+1.45*rim*(1-h)
     # Add substance behind the lower concha only. Keeping the front
     # fixed preserves the rolled free rim and the opening for the tuft.
-    backing = 5.2*(1-smooth(.08,.85,h))*(1-smooth(.24,1.,np.abs(t)))
+    backing = 6.5*(1-smooth(.08,.85,h))*(1-smooth(.24,1.,np.abs(t)))
     sheet = np.abs(u-mid+.5*backing)-thickness-.5*backing
     side = np.abs(v)-w-1.25*pocket
     cap = np.maximum(y-p['earEnd'],270-y)
-    outside = -join(-side,-cap,12.4)
+    outside = -join(-side,-cap,14.6)
     leaf = -join(-sheet,-outside,5.2)
     # The auricular muscles close the back of the cup into the temple.
     # Keep a broad footprint at the root and a thin free leading edge.
@@ -92,35 +141,42 @@ def head(x,y,z,p):
     d=join(d,e(170,266,32,42,38,36.7),17.)
     d=join(d,e(176,251,30,35,24,33),12.)
     d=join(d,e(195,267,30,20.2,18,22),10.)
-    d=join(d,e(195.3,288.3,24,22.9,17.4,24),11.)
+    d=join(d,e(195.2,287.,22,24.1,20.,26),11.)
     d=join(d,e(198,284,0,17,19,17),9.)
     front=smooth(189,207,x)
     u=z-p['eyeSep']
     v=y-p['eyeY']-EYE_SLOPE*u
     # Glabella, infraorbital hollow, teardrop groove and arch of cheek.
     d+=front*(.44*np.exp(-(z/6.)**2-((y-294)/14.)**2)
-        -1.52*np.exp(-(z/9.3)**2-((y-287.5)/8.5)**2)
-        +2.55*np.exp(-((u+10+.26*(v+6))/4.)**2-((v+8.)/8.)**2)
+        -1.66*np.exp(-(z/11.6)**2-((y-286)/11.5)**2)
+        +1.21*np.exp(-((u+10+.26*(v+6))/4.)**2-((v+8.)/8.)**2)
         +1.6*np.exp(-(u/13.7)**2-((v+3)/9.2)**2)
-        -2.25*np.exp(-((u-10)/13.)**2-((v+12)/8.6)**2)
-        -.75*np.exp(-(u/18.)**2-((v-10.4)/8.)**2))
+        -1.25*np.exp(-((u-10)/13.)**2-((v+12)/8.6)**2)
+        -.44*np.exp(-(u/21.)**2-((v-12.)/11.)**2))
     # Broad, soft mandibular shelf meeting the chin below the whiskers.
     d = join(d,e(181,247,24,28,20,26),14.)
-    d = join(d,e(205.5,p['jawY'],0,21.,13.2,p['jaw']),12.)
+    d = join(d,e(202.4,p['jawY'],0,21.,13.2,p['jaw']),12.)
     # The nasal bones form a low wedge to the wide planum. The
     # whisker cushions sit on the maxilla, split by the philtrum.
-    d=join(d,e(208,265,0,15.8,16.5,15.1),10.)
-    d=join(d,tube(x,y,z*.71,(210,278,0),(p['noseX']-9,p['noseY'],0),8.45,8.25),8.)
-    d=join(d,e(p['lipX'],253.7,12.4,17.6,13.1,p['whisker']),7.)
-    d=join(d,e(215.3,241.1,0,15.8,10.15,18.8),7.)
-    d=join(d,e(p['noseX']-5.3,p['noseY']+.6,0,5.55,4.75,9.0),3.9)
-    a=z-5.0
+    d=join(d,e(208,266,0,15.65,17.2,18.2),10.)
+    d=join(d,tube(x,y,z*.625,(210,278,0),(p['noseX']-9,p['noseY'],0),8.45,8.25),8.)
+    d=join(d,e(p['lipX'],253.25,12.6,17.85,14.4,p['whisker']),7.)
+    d=join(d,e(211.7,241.1,0,16.2,10.65,19.8),7.)
+    d=join(d,e(p['noseX']-5.3,p['noseY']+.6,0,5.3,4.23,8.2),3.9)
+    a=z-4.28
     comma=y-p['noseY']+.28-.49*a+.135*a*a
-    d+=smooth(230,238,x)*(2.25*np.exp(-(a/1.79)**2-(comma/.98)**2)
+    d+=smooth(226,234,x)*(2.25*np.exp(-(a/1.79)**2-(comma/.98)**2)
         +.72*np.exp(-((a-1.28)/1.34)**2-((comma+.12)/.62)**2))
-    d+=smooth(222,232,x)*(1.85*np.exp(-(z/2.22)**2-((y-252.3)/6.2)**2)
+    d+=smooth(218,228,x)*(1.85*np.exp(-(z/2.22)**2-((y-252.3)/6.2)**2)
         +1.38*np.exp(-((y-.7-lip_height(z))/1.64)**2)*(1-smooth(10,19,z)))
-    return join(d,pinna(x,y,z,p),8.5)
+    d=join(d,pinna(x,y,z,p),8.5)
+    if np.ndim(d)==3:
+        # Limit expensive orbit evaluation to the frontal volume.
+        ix=np.ix_(x.ravel()>188,(y.ravel()>249)&(y.ravel()<310),z.ravel()<57)
+        a,b,c=np.broadcast_arrays(x,y,z)
+        d[ix]=orbital_skin(a[ix],b[ix],c[ix],p,d[ix])
+        return d
+    return orbital_skin(x,y,z,p,d)
 
 def trunk(x,y,z,p):
     # Continuous thoracolumbar section. A shallow arch across the
@@ -301,7 +357,7 @@ def mesh(p,step=1.7,faces=54500):
     m=refine_edges(m,soles=True)
     for _ in range(3): m=refine_edges(m)
     assert m.is_volume and m.euler_number==2 and m.body_count==1
-    m.vertices[:,1] -= .7
+    m.vertices[:,1] -= FLOOR_OFFSET
     x,y,z = m.vertices.T
     floor,pad = pad_profile(x,z,p)
     base = (y<5)&(m.vertex_normals[:,1]<-.24)

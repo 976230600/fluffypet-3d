@@ -24,8 +24,8 @@ vec3 muzzleBounce(vec3 p,vec3 normal) {
 vec3 agouti(vec3 root, float seed, float t) {
   float shade = dot(root,vec3(.30,.59,.11));
   float silver = smoothstep(.038,.185,shade) * (1.-smoothstep(.405,.673,shade));
-  float tip = smoothstep(.42,.84,t) * (1.-smoothstep(.28,.60,seed));
-  return root*(1.-.82*tip*silver)+vec3(.011,.012,.014)*t*seed*(1.-smoothstep(.025,.105,shade));
+  float tip = smoothstep(.42,.84,t) * (1.-smoothstep(.35,.72,seed));
+  return root*(1.-.91*tip*silver)+vec3(.011,.012,.014)*t*seed*(1.-smoothstep(.025,.105,shade));
 }
 
 float nasalJoin(float a,float b,float r) {
@@ -47,15 +47,17 @@ vec3 dangoMuzzle(vec3 col, vec3 bind, vec3 leather) {
   float chin=exp(-.023*(y+19.)*(y+19.)-.0031*w*w);
   col*=1.-.22*chin;
   col*=1.-front*(.22*cleft+.25*roll);
-  col=mix(col,vec3(.062,.039,.033),front*max(.88*seam,.67*mouth));
+  col=mix(col,vec3(.062,.039,.033),front*max(.88*seam,.57*mouth));
   float pores=0.;
   for(int i=0;i<16;i++){
     vec2 d=vec2(w,p.y)-uFollicles[i].zy*1000.;
     d.y-=.23*d.x;
     pores=max(pores,(.88+.12*cos(5.*float(i)))*exp(-dot(d*d,vec2(.83,1.44))));
   }
-  col=mix(col,vec3(.089,.056,.04),front*.56*pores);
+  col=mix(col,vec3(.089,.056,.04),front*.46*pores);
   // Low, broad nasal shield with a dark alar rim and curved nares.
+  w/=.875;
+  y/=.868;
   float top=y-3.78+.018*w*w+.27*exp(-.34*w*w);
   float wing=w-7.2+.074*(y-.83)*(y-.83);
   float bottom=-y-4.92+.38*w+.049*w*w+.31*exp(-.8*(w-3.)*(w-3.));
@@ -67,20 +69,14 @@ vec3 dangoMuzzle(vec3 col, vec3 bind, vec3 leather) {
   float nostril=length(vec2(u*.456,alar*(.945+.18*u)));
   vec3 nose=leather*(.67+.265*smoothstep(-3.9,3.4,y));
   nose*=1.-.49*exp(-3.8*w*w)*(1.-smoothstep(-3.,.5,y));
-  nose=mix(nose,vec3(.012,.009,.008),(.98-.045*bridge)*smoothstep(-1.45,-.35,border));
+  nose=mix(nose,vec3(.012,.009,.008),(.95-.36*bridge)*smoothstep(-1.06,-.12,border));
   nose=mix(nose,vec3(.019,.011,.009),1.-smoothstep(.53,1.13,nostril));
   col*=1.-(.23-.085*bridge)*exp(-.53*border*border)*smoothstep(217.,225.,p.x);
   return mix(col,nose,skin);
 }
 
 vec3 coatPigment(vec3 texel, vec3 p) {
-  if (uDango > .5) {
-    // Lid skin is continuous with its neighbours. Reduce high-contrast
-    // mip bleed from the inner canthus on the moving outer roll.
-    float lid=smoothstep(.018,.36,vPalpebra);
-    float nap=.032*sin(1920.*p.z+617.*p.y)*cos(3485.*p.y);
-    return mix(texel,vec3(.408,.381,.342)+nap,.81*lid);
-  }
+  if (uDango > .5) return texel;
   if (uChestnut < 0.5) return texel;
   float y = p.y, x = p.x, z = p.z;
   float grain = dot(texel, vec3(0.30, 0.59, 0.11));

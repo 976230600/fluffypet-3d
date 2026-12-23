@@ -21,6 +21,7 @@ export interface FaceLandmarks {
   globeRadius?: number
   irisRadius?: number
   lidCoverage?: number
+  upperLidDrop?: number
   corneaDepth?: number
   orbitAngle?: number
   eyeRadius: number

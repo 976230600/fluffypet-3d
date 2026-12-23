@@ -4,13 +4,9 @@ All construction is in millimetres in a frame local to the corneal pole.
 import numpy as np
 import trimesh
 from scipy.spatial import cKDTree
-from kitten import smooth, EYE_SLOPE, LID_CREST
+from kitten import smooth, ease5, EYE_SLOPE, YAW, R, APEX, IRIS, FLOOR_OFFSET, HEAD_DROP, orbital_field, lid_curve, head
 
-R = 17.6
-IRIS = 11.55
 CHAMBER = 5.35
-APEX = 218.7
-YAW = np.deg2rad(12.)
 
 def basis(side):
     c,s=np.cos(YAW),np.sin(YAW)
@@ -53,19 +49,41 @@ def eye_layers(face,side):
     shell=lathe(r,sag(r,0),False)
     return inner,shell
 
-def socket(m,face):
+def project(local,pole,axes,p):
+    """Solve the same implicit surface on each side of a new shared edge.
+    The optical plane parameters stay fixed while depth converges.
+    """
+    pts=local.copy()
+    for _ in range(5):
+        x,y,z=(pole+pts@axes).T
+        y=y+FLOOR_OFFSET+HEAD_DROP
+        f=head(x,y,np.abs(z),p)
+        if np.max(np.abs(f))<1e-6: break
+        x1,y1,z1=(pole+pts@axes+.008*axes[2]).T
+        fp=head(x1,y1+FLOOR_OFFSET+HEAD_DROP,np.abs(z1),p)
+        pts[:,2]-=np.clip(f/np.maximum(.36,(fp-f)/.008),-2.,2.)
+    return pts
+
+def socket(m,face,p):
     """Clip two oval discs out of the front and stitch in a succession
     of palpebral rings, a rolled wet margin, and a blind posterior bowl.
     The rings and the skull share actual edges, including across the seam.
     """
-    points=np.asarray(m.vertices)
+    points=np.array(m.vertices)
     tri=np.asarray(m.faces)
     poles=np.array([face['eyeL'],face['eyeR']])*1000
     depth=np.ones(len(points))*100
     for side,pole in zip((1,-1),poles):
         u,v,d=((points-pole)@basis(side).T).T
-        dist=np.hypot(u/16.9,(v-.11*u)/14.3)-1.
-        depth=np.minimum(depth,np.where(points[:,0]>191,dist,100.))
+        dist=orbital_field(u,v,p)[0]-6.8
+        valid=(points[:,0]>191)&(np.abs(v)<24)&(points[:,2]*side>0)
+        # Include every surviving vertex, even when the cut runs within
+        # microns of the old triangulation. A skipped point at a very
+        # short edge otherwise tilts the adjacent triangle normals.
+        patch=valid&(dist<3.)&(dist>=0.)
+        axes=basis(side)
+        points[patch]=pole+project(np.c_[u[patch],v[patch],d[patch]],pole,axes,p)@axes
+        depth=np.minimum(depth,np.where(valid,dist,100.))
     inside=depth<0
     split=inside[tri].sum(axis=1)
     faces=tri[split==0].tolist()
@@ -100,16 +118,16 @@ def socket(m,face):
         prev=np.array(chain)
         axes=basis(side)
         rim=(np.asarray(vertices)[prev]-pole)@axes.T
-        a=np.unwrap(np.arctan2((rim[:,1]-.11*rim[:,0])/14.3,rim[:,0]/16.9))
+        rim=project(rim,pole,axes,p)
+        for idx,pt in zip(prev,pole+rim@axes): vertices[idx]=pt
+        a=np.unwrap(np.arctan2((rim[:,1]-EYE_SLOPE*rim[:,0])/p['eyeRy'],rim[:,0]/p['eyeRx']))
         # Redistribute samples within each arc without moving the shared rim.
         for _ in range(15):
             a+=.23*(np.angle(np.exp(1j*(np.roll(a,1)-a)))+np.angle(np.exp(1j*(np.roll(a,-1)-a))))
         c,s=np.cos(a),np.sin(a)
         half=np.sign(s)
-        corner=smooth(.46,1,-c)
-        u=face['eyeRadius']*1000*c
-        arch=np.abs(s)**1.28*(1-.18*corner)
-        v=EYE_SLOPE*u-.98*corner+np.where(s>0,IRIS*LID_CREST*(1-.13*c),-face['eyeShapeL'][1]*950*(1+.065*c))*arch
+        u,v=lid_curve(c,s,p)
+        corner=ease5(.46,1,-c)
         closed=.68*c-.96*corner+.88*(1-c*c)-.30
         joy=closed+2.04*(1-c*c)-.35
         def strip(local,values):
@@ -122,29 +140,26 @@ def socket(m,face):
             faces.extend(np.column_stack([prev,n,cur]))
             faces.extend(np.column_stack([n,e,cur]))
             prev=cur
-        # Match the tangent of the uncut facial field at the rim.
-        # The eyelid crosses the bony inset on a broad Hermite span.
-        _,near=cKDTree(points).query(np.asarray(vertices)[prev],k=6)
-        nn=np.asarray(m.vertex_normals)[near].mean(axis=1)@axes.T
-        deriv=np.clip(-(nn[:,0]*(u-rim[:,0])+nn[:,1]*(v-rim[:,1]))/np.maximum(.45,nn[:,2]),-4,4)
-        # Skin tapers down onto the globe; maintain radial clearance
-        # while the eyelids travel. Each rim is about 1.1 mm thick.
-        for j in range(1,19):
-            t=j/18
-            w=1-t
-            h=t*u+w*rim[:,0]
-            k=t*v+w*rim[:,1]
-            roll=.55*np.exp(-((t-.84)/.115)**2)
-            d=rim[:,2]*(1.-t*t*(3.-2*t))+(sag(u,v)+.34)*t*t*(3.-2*t)+deriv*t*w*w+roll
-            wgt=smooth(.075,1,t)
-            line=smooth(.84,.969,t)
-            strip(np.c_[h,k,d],np.c_[(closed-v)*wgt,(joy-v)*wgt,np.full_like(a,line),half*t])
+        # These are only sampling rings. Project all of them onto the
+        # continuous pre-cut sculpt instead of building a second surface.
+        t=np.arange(1,23)[:,None]/22
+        target=np.c_[u,v,sag(u,v)+.405]
+        grid=rim+(target-rim)*t[:,:,None]
+        skin=project(grid.reshape(-1,3),pole,axes,p).reshape(grid.shape)
+        skin[-1]=target
+        for j,row in enumerate(skin):
+            # Use real millimetres rather than a fraction of a variable
+            # distance. Keep the working margin narrow at both canthi.
+            edge=np.linalg.norm(row-target,axis=1)
+            line=1-ease5(.37,.87,edge)
+            wgt=ease5(.0,.975,t[j,0])
+            strip(row,np.c_[(closed-v)*wgt,(joy-v)*wgt,line,half*t[j,0]])
         # Wet lid edge, then a widening socket behind the eyeball.
         for j in range(1,21):
             t=j/20
             h=u*(1+.245*t)
             k=v*(1+.46*t)
-            d=sag(h,k)+.34-1.25*smooth(0,.2,t)-17*t*t
+            d=sag(h,k)+.405-1.25*smooth(0,.2,t)-17*t*t
             strip(np.c_[h,k,d],np.c_[(closed-v)*(1-t),(joy-v)*(1-t),np.ones_like(a),half*(1.+t)])
         centre=len(vertices)
         faces.extend(np.column_stack([prev,np.roll(prev,-1),np.full(len(a),centre)]))
@@ -165,21 +180,6 @@ def socket(m,face):
     assert mesh.is_volume and mesh.euler_number==2
     lid=np.asarray(lid,dtype='f')[ids]
     lid[:,:2]*=.001
-    # Complete the supraorbital ridge after inserting the lid rings.
-    # Taper to zero before the movable rim so its corneal clearance
-    # stays constant throughout a blink.
-    for side,pole in zip((1,-1),poles):
-        axes=basis(side)
-        u,v,d=((mesh.vertices-pole)@axes.T).T
-        brow=1.06*np.exp(-(u/13.)**2-((v-11.5-.095*u)/9.)**2)
-        brow*=smooth(-11.,-5.,d)*smooth(4.,9.,v)*(1-smooth(.10,.8,np.abs(lid[:,3])))
-        brow*=smooth(4,15,mesh.vertices[:,2]*side)
-        mesh.vertices+=brow[:,None]*axes[2]
-    # The nasal root fills the saddle between the arches. Feather into
-    # the medial canthus, away from the sliding lid and its wet margin.
-    x,y,z=mesh.vertices.T
-    root=np.exp(-((y-poles[0,1]-6.)/7.)**2-(z/10.6)**2)
-    x+=1.23*root*smooth(195,211,x)*(1-smooth(.03,.73,np.abs(lid[:,3])))
     return mesh,lid
 
 def lid_target(points,face,lid,column):

@@ -182,6 +182,8 @@ def paint_face(mesh, p, rig, face):
     dy=(y-face['nose'][1])*1000
     def rim(a,b,r):
         return np.maximum(a,b)+.25*np.maximum(0,r-np.abs(a-b))**2/r
+    w=w/.875
+    dy=dy/.868
     roof=dy-3.78+.018*w*w+.27*np.exp(-.34*w*w)
     wing=w-7.2+.074*(dy-.83)**2
     bottom=-dy-4.92+.38*w+.049*w*w+.31*np.exp(-.8*(w-3)**2)
@@ -191,11 +193,13 @@ def paint_face(mesh, p, rig, face):
     delta=w-4.46
     alar=dy+.32-.48*delta+.125*delta*delta
     nostril=np.hypot(delta*.456,alar*(.945+.18*delta))
-    nose=linear((184,99,74))*(.67+.265*smooth(-3.9,3.4,dy))[...,None]
+    nose=linear((165,96,80))*(.67+.265*smooth(-3.9,3.4,dy))[...,None]
     nose*= (1-.49*np.exp(-3.8*w*w)*(1-smooth(-3,.5,dy)))[...,None]
-    nose=blend(nose,np.array([.012,.009,.008]),(.98-.045*bridge)*smooth(-1.45,-.35,border))
+    nose=blend(nose,np.array([.012,.009,.008]),( .95-.36*bridge)*smooth(-1.06,-.12,border))
     nose=blend(nose,np.array([.019,.011,.009]),1-smooth(.53,1.13,nostril))
     nose*=np.random.default_rng(79).uniform(.93,1.07,size=(*dy.shape,1))
+    w=w*.875
+    dy=dy*.868
     lip=dy+13.9+1.7*(1-np.exp(-w*w/18))+.66*smooth(4.,16.,w)
     tail=1-smooth(9.,17.,w)
     seam=np.exp(-1.81*w*w)*smooth(-14.4,-13.4,dy)*(1-smooth(-5,-3,dy))
@@ -206,7 +210,7 @@ def paint_face(mesh, p, rig, face):
         dz=w-1000*fz
         pores=np.maximum(pores,(.88+.12*np.cos(5*i))*np.exp(-.83*dz**2-1.44*(y*1000-fy*1000-.23*dz)**2))
     muzzle=blend(np.array([.062,.039,.033]),nose,rose)
-    mouth=np.maximum.reduce([rose,.56*pores,.67*lips,.88*seam,shadow,(.23-.085*bridge)*np.exp(-.53*border**2)])
+    mouth=np.maximum.reduce([rose, .46*pores,.57*lips,.88*seam,shadow,(.23-.085*bridge)*np.exp(-.53*border**2)])
     # Keep the exponentially small tails of the muzzle mask off the
     # forehead, including when Blender converts packed float pixels.
     mouth *= 1-smooth(8.,11.,dy)
@@ -395,7 +399,7 @@ def add_fur(obj, points, face, flows, params):
     rx, ry, tilt = face['eyeShapeL']
     u = (np.abs(z)-eye[2])/rx
     v = (y-eye[1])/ry - tilt*u
-    length[np.abs(face['lids'][:,3])>.70]=0
+    length[np.abs(face['lids'][:,3])>=1]=0
     mask = mesh.attributes.new('Fur length','FLOAT','POINT')
     mask.data.foreach_set('value',length.astype('f'))
 
@@ -690,8 +694,8 @@ def build_optics(collection,arm,body,face,points):
     r=np.hypot(xx,yy)
     theta=np.arctan2(yy,xx)+.019*np.sin(14*r+yy)
     f=np.sin(89*theta+6*r)+.56*np.sin(139*theta-9*r)+.53*np.sin(207*theta+11*r)
-    pupil=np.abs(xx/.44)**1.78+np.abs((yy+.04)/.568)**2
-    c=blend(linear((165,182,146)),linear((85,104,67)),smooth(.35,.94,r))
+    pupil=np.abs(xx/.57)**1.78+np.abs((yy+.025)/.702)**2
+    c=blend(linear((166,174,111)),linear((95,101,56)),smooth(.35,.94,r))
     c=blend(c,linear((189,169,105)),.63*np.exp(-((np.sqrt(pupil)-1.14-.025*f)/.17)**2))
     c*=((.83+.107*f)*(1-.38*smooth(-.53,.47,yy)))[...,None]
     c=blend(c,linear((27,31,19)),smooth(.816,.992,r))

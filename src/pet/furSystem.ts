@@ -1,4 +1,4 @@
-import { CatEyes } from './catEyes'
+import { CatEyes, upperLidGLSL } from './catEyes'
 import { pigmentGLSL } from './pigment'
 import * as THREE from 'three'
 import type { BrushPoint, PetMorphology } from '../types'
@@ -11,6 +11,7 @@ export const DEFAULT_STRANDS = 192000
 export const MIN_STRANDS = 48000
 
 const COMMON_SKIN_GLSL = `
+${upperLidGLSL}
 attribute vec4 aLid;
 varying float vLiner;
 varying float vPalpebra;
@@ -39,9 +40,10 @@ vec3 slideLid(vec3 p,vec4 lid) {
   float side=sign(p.z);
   float amount=smoothstep(0.,.93,max(uHappySquint,uBlink));
   float seal=smoothstep(.91,1.,amount)*smoothstep(.84,1.,abs(lid.w));
-  float dy=mix(lid.x,lid.y,uHappySquint)*amount-.000041*sign(lid.w)*seal;
   vec3 v=vec3(p.x,p.y,abs(p.z))-uEyeL;
   float x=v.z*cos(uOrbitAngle)-v.x*sin(uOrbitAngle);
+  float travel=lid.w>0. ? upperTravel(amount,x) : amount;
+  float dy=mix(lid.x,lid.y,uHappySquint)*travel-.000041*sign(lid.w)*seal;
   float k=uGlobe*uGlobe-x*x;
   float depth=sqrt(max(1.e-9,k-(v.y+dy)*(v.y+dy)))-sqrt(max(1.e-9,k-v.y*v.y));
   depth+=.000083*seal*step(0.,lid.w);
@@ -243,7 +245,7 @@ void main() {
   float softLid=smoothstep(.02,.48,vPalpebra);
   if(softLid>0.) {
     vec3 forward=normalize(uHeadBasis*vec3(.93,.07,sign(vBindPos.z)*.32));
-    baseN=normalize(mix(baseN,forward,softLid*(.64+.22*max(uHappySquint,uBlink))));
+    baseN=normalize(mix(baseN,forward,softLid*(.27+.57*max(uHappySquint,uBlink))));
   }
   float eyeMask = uDango > .5 ? 0. : vFurParam.w;
   float noseMask = vFurParam.y;
@@ -547,7 +549,7 @@ void main() {
   vFeather=feather;
   float guard = smoothstep(0.72, 0.97, aSeed.x) * smoothstep(0.22, 0.88, aFurParam.x);
   float strandLen = (0.0056 + 0.0060 * aSeed.x + 0.0048 * guard) * aFurParam.x * eyelash;
-  if (strandLen < (uDango>.5 && bindPos.y<.009 ? .00055 : .0011)) {
+  if (strandLen < (uDango>.5 && (bindPos.y<.009 || abs(aLid.w)>.03) ? .00038 : .0011)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vAlpha = 0.0;
     return;
@@ -937,7 +939,7 @@ export class PetFurSystem {
         ? 1 + 9.4 * (1 - THREE.MathUtils.smoothstep(height, .006, .015)) : 1
       // More, finer roots on the cheeks, orbital roll and ear fringe.
       const portrait=surface.eyes && height>.199 && positions[3*i0]>.132
-        ? (Math.abs(surface.lids![i0*4+3])>.018 ? 6.5 : height>.287 ? 2.1 : 1.8) : 1
+        ? (Math.abs(surface.lids![i0*4+3])>.018 ? 10.4 : height>.287 ? 2.1 : 1.8) : 1
       const weight = portrait * toeDensity * (avgFurLen > 0.7 ? 1.15 : 1.0) * bellyBoost * (furParams[i0*4+3] < -.075 ? 2.8 : 1)
       totalArea += area * weight
       cdf[t] = totalArea
@@ -1139,10 +1141,10 @@ export class PetFurSystem {
     const daylight=THREE.MathUtils.smoothstep((sun.r+sun.g+sun.b)/3,.66,1.28)
     const restingPupil = u.uChestnut.value ? 0.263 : 0.41
     // Indoor dilation fades away in strong direct light.
-    const aperture=(.402-.245*daylight)*(1.18-.18*THREE.MathUtils.smoothstep(daylight,.36,1))
-    u.uPupilWidth.value = u.uDango.value ? Math.min(.65,aperture+.179*happySquint+.055*dance)
+    const aperture=.572-.415*THREE.MathUtils.smoothstep(daylight,.29,1)
+    u.uPupilWidth.value = u.uDango.value ? Math.min(.705,aperture+.139*happySquint+.055*dance)
       : restingPupil + (0.69 - restingPupil) * dance
-    u.uBlink.value = u.uDango.value ? blink+(1-blink)*(.08+.24*daylight) : blink
+    u.uBlink.value = u.uDango.value ? blink+(1-blink)*(.158+.193*THREE.MathUtils.smoothstep(daylight,.28,1)) : blink
     u.uHappySquint.value = happySquint
     const mats = u.uBoneMatrices.value as THREE.Matrix4[]
     for (let i = 0; i < BONE_COUNT; i++) mats[i].copy(boneMatrices[i])

@@ -247,8 +247,13 @@ export class PetSkeleton {
     const belly = r.bellyY ?? 0.09
     const breath = .0015*sin(t*2.3)*(1-sleep) + .00125*sleep*sin(t*1.68) + .00025*sin(t*4.6-.8)
     const stride = TAU * walkPhase
-    const sway = (dango ? .0065 : .0038) * walk * sin(stride-.45)
-    const bob = .0026 * walk * cos(2 * stride+.4)
+    const sway = (dango ? .0027 : .0038) * walk * sin(stride-.45)
+    // The two loading pulses travel from the haunch through the lumbar
+    // region to the chest. Keep the head stabilised against the chest.
+    const pulse = 2 * stride + .4
+    const bob = .00165 * walk * cos(pulse)
+    const hipBob = dango ? .00193 * walk * cos(pulse + .24) : bob
+    const lumbarWave = dango ? .00282 * walk * cos(pulse - 1.37) : 0
     const bend = inp.turnRate * walk
     const look = 1 - turn
     const bounce = (dance?.bodyBounce ?? 0) * d
@@ -260,27 +265,27 @@ export class PetSkeleton {
     const chestDrop = dango ? -.003 * sit + .081 * loaf - .005 * turn : 0.011 * sit + (belly + 0.001) * loaf - 0.037 * turn
     const hip = add(r.pelvis, [
       (dango ? .043 : .035) * sit + .007 * loaf - (0.024 + 0.011 * sit) * stance + (dance?.hipShiftX ?? 0) * d * 0.55,
-      -hipDrop + legRise + stance * (0.014 * (1 - rest) - 0.009 * sit) + bob + breath * 0.25 + bounce * (dango && bounce<0 ? .45-.245*sit : .45),
+      -hipDrop + legRise + stance * (0.014 * (1 - rest) - 0.009 * sit) + hipBob + breath * 0.25 + bounce * (dango && bounce<0 ? .45-.245*sit : .45),
       sway - side*(.022*leanIn+.008*turn) + (dance?.hipSway ?? 0) * d * 0.54
     ])
     const chest = add(r.chest, [
       (dango ? -.041 : -.016) * sit + .004 * loaf + 0.021 * stance + (dance?.chestShiftX ?? 0) * d * 0.65,
-      -chestDrop + legRise + stance * (0.004 + 0.034 * sit - 0.009 * loaf) - 0.003 * walk - bob + breath + bounce * 0.75 + (dance?.chestLift ?? 0) * d * 0.55,
+      -chestDrop + legRise + stance * (0.004 + 0.034 * sit - 0.009 * loaf) - (dango ? .009 : .003) * walk - bob + breath + bounce * 0.75 + (dance?.chestLift ?? 0) * d * 0.55,
       -sway + (dance?.chestSway ?? 0) * d * 0.6
     ])
     chest[1] += .011*push
     chest[2] += side*(.011*turn-.006*leanIn)
-    const hipPitch = sit * (dango ? .47 : .32) + (dango ? .109*(loaf-turn) : 0)
+    const hipPitch = sit * (dango ? .47 : .32) + (dango ? .109*(loaf-turn) - .014*walk*sin(pulse+.24) : 0)
     const lean = d * (dance?.torsoLean ?? 0)
-    const hipM = scaleM(compose(rotY(-bend*.10+.067*walk*sin(stride-.12)), compose(rotX(.055*walk*cos(stride)),rotZ(hipPitch))), 1 + 0.12 * stance, 1 + 0.04 * stance, 1 + girth + (dango ? .069 : .04) * rest + 0.16 * stance + 0.18 * sit * stance)
+    const hipM = scaleM(compose(rotY(-bend*.10+.041*walk*sin(stride-.12)), compose(rotX(.027*walk*cos(stride)),rotZ(hipPitch))), 1 + 0.12 * stance, 1 + 0.04 * stance, 1 + girth + (dango ? .069 : .04) * rest + 0.16 * stance + 0.18 * sit * stance)
     // Bring the sternum over the elbows as the scapulae slide back.
     const sitLift = dango ? sit : 0
-    const chestM = scaleM(compose(rotY(bend*.13-.076*walk*sin(stride+.17) + (dance?.shoulderTwist ?? 0) * d * 0.65),
-      compose(rotX(.103*walk*cos(stride-.42)+(dance?.shoulderRoll ?? 0) * d * 0.68), rotZ(sit * (dango ? .25 : .24) + lean * 0.55))),
+    const chestM = scaleM(compose(rotY(bend*.13-.048*walk*sin(stride+.17) + (dance?.shoulderTwist ?? 0) * d * 0.65),
+      compose(rotX(.034*walk*cos(stride-.42)+(dance?.shoulderRoll ?? 0) * d * 0.68), rotZ(sit * (dango ? .25 : .24) + lean * 0.55 + (dango ? .013*walk*sin(pulse) : 0)))),
       1 + .08 * stance - .08 * sitLift, 1 + .06 * stance, 1 + girth + .045 * loaf + .18 * stance - .016 * sitLift)
     const spine = mix(hip, chest, 0.5)
-    spine[1] += (dango ? .015 : .009) * sit + (dango ? .0097*(loaf-turn) : .005*loaf)
-    spine[2]+=.0039*walk*cos(stride+.28)
+    spine[1] += lumbarWave + (dango ? .015 : .009) * sit + (dango ? .0097*(loaf-turn) : .005*loaf)
+    spine[2]+=.0024*walk*cos(stride+.28)
     spine[2]-=side*(.012*turn+.009*leanIn)
     const spinePitch = Math.atan2(chest[1] - hip[1], chest[0] - hip[0]) -
       Math.atan2(r.chest[1] - r.pelvis[1], r.chest[0] - r.pelvis[0])
@@ -295,7 +300,7 @@ export class PetSkeleton {
     head[1] += (calico ? -0.012 : -0.004) - 0.013 * walk - 0.014 * loaf + 0.0025 * pet +
       0.0013 * sin(t * 1.7) + bob * 0.65
     if (dango) {
-      head[0] -= .016 * sit - .010 * walk + .021*motion.reach
+      head[0] -= .016 * sit - .005 * walk + .021*motion.reach
       head[0] += .011*(loaf-turn)
       head[1] += .033*motion.reach + .007*sit - .030*loaf - .004*walk - .024*snooze - .003*leanIn
     }
@@ -308,13 +313,13 @@ export class PetSkeleton {
     head[1] += (dance?.headBobY ?? 0) * d * 0.70
     head[2] += (dance?.headSwayZ ?? 0) * d * 0.62
     if(dango){
-      head[1]+=walk*(.0075-breath-.00085*sin(t*1.7))+.35*bob
+      head[1]+=walk*(.0105-breath-.00085*sin(t*1.7))+.35*bob
       head[2]+=.86*sway
     }
     const yaw = (inp.lookX * 0.20 + 0.046 * sin(0.84 * t) + 0.026 * sin(1.39 * t)
       - (dango ? .04 + .32 * rest - .29*snooze : scaledAdult ? 0.39 : 0.25) * (1 - walk) + bend * 0.32) * look * (1 - d) +
       (dance?.headYaw ?? 0) * d - (dango ? .34+.12*supine : .12)*side*turn
-    const pitch = (calico ? -0.125 : scaledAdult ? -0.16 : dango ? -.023 : -0.05) + 0.02 * sit + (dango ? -.084 : .017) * walk - 0.015 * loaf +
+    const pitch = (calico ? -0.125 : scaledAdult ? -0.16 : dango ? -.023 : -0.05) + 0.02 * sit + (dango ? -.067 : .017) * walk - 0.015 * loaf +
       ((inp.lookY * 0.14 + 0.02 * sin(t * 1.5))*(1-(dango ? .87 : 0)*walk) + pet * 0.068) * look * (1 - d) +
       ((dance?.headPitch ?? 0) * 0.68 + (scaledAdult ? 0.28 : 0.14)) * d - (dango ? .53-.23*supine : .43)*turn - .17*snooze + .088*motion.reach + .12*push
     const tilt = (dango ? 0.036 : 0.028) * sin(t * 0.78) + pet * 0.046 * sin(t * 2.35) +
@@ -451,7 +456,7 @@ export class PetSkeleton {
     this.writeBone(index,a,start,compose(compose(rotZ(beta),rotY(-bank)),rotZ(-alpha)))
   }
 
-  private limbPose: {base:Vec3,foot:Vec3,pawFrame:Mat3,fold:number,cycle:number,push:number,curl:number}[]=[]
+  private limbPose: {base:Vec3,foot:Vec3,pawFrame:Mat3,fold:number,cycle:number,push:number,curl:number,walking:boolean}[]=[]
 
   // Solve the two intersecting joint spheres after fixing the wrist
   // (or the metatarsus). A moving scapula supplies the final few mm
@@ -469,7 +474,7 @@ export class PetSkeleton {
     if(!front){
       const length=Math.hypot(...sub(ankle,pad))
       const unit=(v:Vec3)=>mul(v,1/Math.max(1e-7,Math.hypot(...v)))
-      const angle=Math.atan2(ankle[1]-pad[1],pad[0]-ankle[0])-.83*fold-.25*curl+.48*push-.51*cycle
+      const angle=Math.atan2(ankle[1]-pad[1],pad[0]-ankle[0])-.83*fold-.25*curl+.305*push-.272*cycle
       let direction:Vec3=[-cos(angle),sin(angle),0]
       // Swing the hock onto its reach cone as the toes push off.
       const hip=sub(base,foot), d=Math.hypot(...hip)
@@ -485,6 +490,14 @@ export class PetSkeleton {
       this.link(24+i,ankle,pad,cuff,foot)
     }
     let axis=sub(cuff,base)
+    // Retain a soft elbow at contact. If a turn puts the wrist out
+    // of reach, settle the loaded scapula vertically over the locked
+    // wrist instead of sliding it forward or stretching the upper arm.
+    if(front && target.walking){
+      const reach2=upper*upper+lower*lower-2*upper*lower*cos(155.5*PI/180)
+      const ceiling=Math.sqrt(max(0,reach2-axis[0]**2-axis[2]**2))
+      if(axis[1] < -ceiling) axis[1]=-ceiling
+    }
     const distance=Math.hypot(...axis)
     const span=clamp(distance,Math.abs(upper-lower)+.003,upper+lower-.0018)
     axis=mul(axis,1/Math.max(1e-8,distance))
@@ -507,8 +520,9 @@ export class PetSkeleton {
   // turning. Fade any accumulated steering offset only during toe-off.
   private plantFoot(inp: PoseInput, leg: number, foot: Vec3, walk: number) {
     const lock = this.plants[leg]
-    const active = inp.ground && inp.weights[2] > .88 && walk > .075
-    if (!active || !inp.ground) {
+    // Keep all supporting toes locked through the last millimetres of
+    // deceleration. A speed threshold would snap the paw back to rest.
+    if (!inp.ground || inp.weights[2] <= .88) {
       lock.locked=false
       lock.dx=lock.dz=lock.twist=0
       return 0
@@ -518,16 +532,20 @@ export class PetSkeleton {
     const phase=stridePhase(inp.walkPhase,leg)
     // Aim for the midpoint of the coming support arc. This keeps the
     // outside foot from sweeping across the inside one in a tight turn.
-    const lead = .32*inp.turnRate/(1+.26*Math.abs(inp.turnRate))
-    const x=foot[0], z=foot[2]+Math.sign(foot[2])*.009*Math.abs(inp.turnRate)
+    const lead = .227*inp.turnRate*smoothstep(.02,.52,walk)
+    const x=foot[0], z=foot[2]+Math.sign(foot[2])*.006*Math.abs(inp.turnRate)*smoothstep(.02,.52,walk)
     foot[0]=cos(lead)*x+sin(lead)*z
     foot[2]=cos(lead)*z-sin(lead)*x
     const other=this.plants[leg^1]
     if(!lock.locked && other.locked){
       const otherZ=s*(other.x-pos.x)+c*(other.z-pos.z)
       const side=leg%2 ? -1 : 1
-      const clearance=(this.rig.modelKey==='dango' ? .055 : .046)-side*(foot[2]-otherZ)
-      const landing=phase<=STANCE ? 1 : smoothstep(.65,.89,phase)
+      const otherX=c*(other.x-pos.x)-s*(other.z-pos.z)
+      const distance=.058
+      // At touchdown the other paw is halfway through stance. Its
+      // longitudinal offset counts toward clearance in a corner.
+      const clearance=Math.sqrt(max(0,distance**2-(foot[0]-otherX)**2))-side*(foot[2]-otherZ)
+      const landing=phase<=STANCE ? 1 : smoothstep(.75,.849,phase)
       foot[2]+=side*max(0,clearance)*landing
     }
     // The ipsilateral rear paw follows the front print. At a tight
@@ -673,9 +691,12 @@ export class PetSkeleton {
         const phase=stridePhase(inp.walkPhase,i)
         const cycle=swingAmount(phase)*walk
         foot[2]+=side*((front ? .027 : .028)-Math.abs(paw[2]))*walk
-        if(!front)foot[0]-=.0078*walk
+        if(!front)foot[0]+=.004*walk
         foot[2]+=side*cycle*(front ? .005 : .012)
         const twist=this.plantFoot(inp,i,foot,walk)
+        // During a turn a flexed carpus sweeps close to the planted
+        // wrist. Give it room in swing only, leaving both locks intact.
+        if(front)foot[2]+=side*.013*cycle*Math.abs(inp.turnRate)
         const pawFrame=compose(rotY(twist+side*curl*(front ? .23 : .08)),rotZ(pitch))
         if(walk>0 && pitch<0){
           const toe=.0143
@@ -685,15 +706,17 @@ export class PetSkeleton {
           foot[1]+=toe*(-sin(pitch)+walk*sin(flex))+paw[1]*(cos(pitch)-1-walk*(cos(flex)-1))
         }
         const base=add(root,shift)
-        const blade=sin(TAU*(phase-.07))
-        const piston=front ? .009 : .0042
+        const blade=sin(TAU*(phase-.091))
+        const piston=front ? .00735 : .0028
         // Unfold the hock while the toe still has purchase, then let
         // the tibia fold back as the paw clears the floor.
-        const push=walk*smoothstep(.52,.747,phase)*(1-smoothstep(.753,.876,phase))
-        base[0]+=(front ? .013*sit : 0)+walk*(front ? .46 : .18)*step
-        base[1]+=piston*blade*walk-(front ? .003*cycle : 0)
+        // Ease through the support boundary rather than reversing at
+        // toe-off. The hock lags slightly as the digits start rising.
+        const push=walk*smoothstep(.525,.769,phase)*(1-smoothstep(.743,.916,phase))
+        base[0]+=(front ? .013*sit : 0)+walk*(front ? .152 : .115)*step
+        base[1]+=piston*blade*walk-(front ? .0015*cycle : 0)
         base[2]+=side*(front?.002*loaf:.003*rest)
-        this.limbPose[i]={base,foot,pawFrame,fold:(front?loaf:rest)-turn,cycle,push,curl}
+        this.limbPose[i]={base,foot,pawFrame,fold:(front?loaf:rest)-turn,cycle,push,curl,walking:walk>0 && inp.weights[2]>.9}
         this.solveLeg(i)
         continue
       }
@@ -747,6 +770,9 @@ export class PetSkeleton {
     const {time,reaction,dance}=inp
     const elapsed=time-this.lastTailTime
     this.lastTailTime=time
+    // Hold the low carry through a cruising turn, even as the walker
+    // slightly shortens its stride. Ease back up only on approach.
+    walk=smoothstep(.035,.815,walk)
     if(elapsed<0 || elapsed>.15)this.tailCarry=walk
     else this.tailCarry+=clamp(walk-this.tailCarry,-elapsed*.98,elapsed*.98)
     walk=this.tailCarry
@@ -756,6 +782,9 @@ export class PetSkeleton {
     origin.fromArray(tail[0]).applyMatrix4(this.matrices[0])
     const frame=this.tailFrame.setFromRotationMatrix(matrix.extractRotation(this.matrices[0]))
     const lifted=[0,.80,1.34,1.55,2.05,2.69]
+    // Absolute elevations of the free caudal links, in radians.
+    // A relaxed base settles into a shallow dip before the tip curls up.
+    const stroll=[0,.369,.377,.445,.592,.847]
     const wrap=[0,.62,1.41,2.21,2.99,3.46]
     const drape=[0,.24,.55,.93,1.38,1.84]
     const descent=[0,.52,.83,.78,.39,.10]
@@ -765,25 +794,24 @@ export class PetSkeleton {
       seg.fromArray(tail[i+1]).sub(root)
       const len=seg.length()
       const wave=sin(1.53*time-1.55*u)+.33*sin(.89*time-2.13*u)
-      // The sacrum carries the root. Transport the hip beat down the
-      // remaining links with a phase lag and a gentler vertical wave.
-      const swing=TAU*inp.walkPhase-.45
-      const wag=wave*(.13-.07*walk)
+      // Balance follows a much slower clock than the footfalls.
+      const curl=sin(1.39*time-1.67*u)
+      const wag=wave*(.13-.118*walk)
         + .19*(1-.55*walk)*reaction.tailSwish*sin(time*3.2-u)
       const beat=d*sin((dance?.beatPhase??0)*PI-1.4*u)
       if(i===0){
         // A small sagittal flexion follows the rump, including during roll.
-        frame.multiply(bend.setFromAxisAngle(goal.set(0,0,1),.16*rest+.105*walk))
+        frame.multiply(bend.setFromAxisAngle(goal.set(0,0,1),.16*rest-.119*walk))
       } else {
-        const az=(rest-turn)*wrap[i]+turn*reaction.roll.side*drape[i]+walk*((.115+.84*u)*sin(swing-4.31*u)+.16*u*sin(1.67*time-2.4*u))
+        const az=(rest-turn)*wrap[i]+turn*reaction.roll.side*drape[i]+walk*.011*sin(.83*time-2.1*u)
           +u*((1-.72*rest+.27*turn)*wag+.16*(dance?.tailSwing??.8)*beat)
         const clearance=.0220-.0022*u
         const reach=clamp((floor+clearance-origin.y)/len,-1,1)
         const falling=max(-descent[i],Math.asin(reach))
-        const moving=.47+.34*sin(4.8*u-.38)-.13*u+(.09+.25*u)*sin(swing-3.68*u+1.54)
-        const standing=lifted[i]*(1-walk)+walk*moving+.055*wave*u+u*(.035*pet+.06*beat)
+        const moving=stroll[i]+.043*u*sin(1.17*time-2.67*u)
+        const standing=lifted[i]*(1-walk)+walk*moving+.055*wave*u*(1-walk)+u*(.035*pet+.06*beat)
         const elevation=standing*(1-rest)+falling*rest
-        const balance=.25*(1-walk)*(1-rest)*smoothstep(0,.52,u)*sin(1.15*time-u*1.7)
+        const balance=(1-rest)*(.25*(1-walk)*smoothstep(0,.52,u)*sin(1.15*time-u*1.7)+walk*.209*u*curl)
         goal.set(-cos(az)*cos(elevation),sin(elevation),sin(az)*cos(elevation)+balance).normalize()
         tangent.copy(seg).normalize().applyQuaternion(frame)
         frame.premultiply(bend.setFromUnitVectors(tangent,goal)).normalize()

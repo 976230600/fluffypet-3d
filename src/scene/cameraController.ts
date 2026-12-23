@@ -62,7 +62,8 @@ export class OrbitCameraController {
     headHeight: number,
     optionsVisible: boolean,
     seated = 0,
-    posedHead?: THREE.Vector3
+    posedHead?: THREE.Vector3,
+    tailReach = 0
   ) {
     const damp = 1 - Math.exp(-12 * dt)
 
@@ -89,7 +90,9 @@ export class OrbitCameraController {
       0.203 - 0.021 * seated - 0.078 * loaf - .026 * roll - 0.021 * shortScreen
     const closeUp = clamp((this.zoom - 1.08) * 0.56, 0, 1)
     const desiredY = centerY + closeUp * (headHeight - centerY)
-    const headBias = (isWalking ? .008 : 0) - roll * .078
+    const sideOn = Math.abs(Math.sin(this.yaw + petHeading))
+    const extended = isWalking ? sideOn * THREE.MathUtils.smoothstep(tailReach,.26,.388) : 0
+    const headBias = (isWalking ? .008 - .06 * extended : 0) - roll * .078
     const x = petPos.x + Math.cos(petHeading) * headBias
     const z = petPos.z - Math.sin(petHeading) * headBias
     const targetX = x + closeUp * ((posedHead?.x ?? x+.12*Math.cos(petHeading)) - x)
@@ -101,8 +104,7 @@ export class OrbitCameraController {
     this.focus.z += (targetZ - this.focus.z) * fDamp
 
     // Fit a side-on cat including the tail at 1x, regardless of aspect.
-    const sideOn = Math.abs(Math.sin(this.yaw + petHeading))
-    const width = isWalking ? .71 : isDancing ? .68 : .39 + (.27 - .15*seated) * sideOn + .20 * roll
+    const width = isWalking ? .71 + .081 * extended : isDancing ? .68 : .39 + (.27 - .15*seated) * sideOn + .20 * roll
     this.fitWidth += (width - this.fitWidth) * damp
     const fov = THREE.MathUtils.degToRad(camera.fov)
     const fitDistance = this.fitWidth / (2 * Math.tan(fov * 0.5) * camera.aspect)

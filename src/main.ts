@@ -1099,6 +1099,10 @@ class FluffyPetApp {
     )
 
     // 8. Update 360° Orbit & Soft Walk-Follow Camera
+    // The relaxed walking tail reaches well past the rump. Pass its
+    // actual position so framing also follows the transition to rest.
+    const tailReach = walking && rig.modelKey === 'dango'
+      ? -this.tmpVec.fromArray(rig.tail[6]).applyMatrix4(this.skeleton.matrices[13]).x : 0
     this.camCtrl.update(
       this.camera,
       dt,
@@ -1112,7 +1116,8 @@ class FluffyPetApp {
       this.tmpVec.fromArray(rig.head).applyMatrix4(this.skeleton.matrices[4]).y,
       !$('dance-bar').hidden,
       this.poseWeights[0] * ready,
-      this.tmpVec.applyMatrix4(this.petRoot.matrixWorld)
+      this.tmpVec.applyMatrix4(this.petRoot.matrixWorld),
+      tailReach
     )
 
     // 9. Adaptive Fur LOD to keep silky smooth FPS on any GPU

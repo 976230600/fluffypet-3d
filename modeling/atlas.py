@@ -73,6 +73,20 @@ def fibres(points,flow):
     return 1.52*fine+.86*down+.48*tuft,1.58*down-.81*fine
 
 
+def lid_velvet(rgb,points,lids,face):
+    # Blend the sooty guard hairs into the local silver base, keeping
+    # the wet edge, the lower lid and the outer cheek stripe intact.
+    delta=np.abs(points[:,2])-face['eyeL'][2]
+    upper=coat.ramp(0.,.30,lids[:,3])*(1-coat.ramp(.84,1.,lids[:,3]))
+    outer=coat.ramp(-.009,.008,delta)
+    # The two signed lid charts meet at the corners. Feather the wash
+    # across the upper arc before the chart sign changes.
+    tilt=face['eyeShapeL'][2]*face['eyeShapeL'][1]/face['eyeShapeL'][0]
+    height=points[:,1]-face['eyeL'][1]-tilt*delta
+    wash=upper*(.36+.37*outer)*(1-lids[:,2])*coat.ramp(.0001,.0068,height)
+    return coat.mix(rgb,[.69,.657,.61],wash)
+
+
 def bake(v,tri,uv,face,tail,weight,phase,lids,flow):
     # Rasterize triangle interiors at texel centres. The source signal
     # is the continuous fur field, never a blend of vertex colours.
@@ -109,13 +123,17 @@ def bake(v,tri,uv,face,tail,weight,phase,lids,flow):
         interp=lambda z:np.einsum('ij,ij...->i...',w,z[t])
         pts=interp(v)
         rgb=coat.paint(pts,face,tail,interp(weight),interp(phase))
+        rgb=lid_velvet(rgb,pts,interp(lids),face)
         # Fine wisps, stable in bind space across island borders.
         fibre,speck=fibres(pts,interp(flow))
         x,y,z=pts.T*1000
         brow=coat.ramp(263,278,y)*coat.ramp(163,203,x)*(1-coat.ramp(18,28,np.abs(z)))
         # Scattered silver guard hairs break up the charcoal forehead fork.
         rgb=coat.mix(rgb,[.49,.46,.43],brow*.38*coat.ramp(.17,.85,fibre))
-        rgb*=1+(.212*fibre+.052*speck)[:,None]
+        # Silver flecks in smoke, darker tips on silver. Avoid modulating
+        # the optical margin or pushing shade values below zero.
+        pepper=coat.ramp(.036,.31,rgb[:,1])*(1-coat.ramp(.49,.76,rgb[:,1]))
+        rgb*=np.clip(1+(.24+.24*pepper)*fibre+.079*speck,.13,1.84)[:,None]
         edge=interp(lids[:,2])
         rgb=coat.mix(rgb,np.array([.005,.004,.004]),edge)
         canvas[addr]=np.clip(269.025*np.maximum(0,rgb)**(1/2.4)-14.025,0,255)

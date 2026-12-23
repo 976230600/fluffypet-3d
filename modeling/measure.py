@@ -35,6 +35,37 @@ def temple_hollow(mesh):
     return max(0.,rim-temple)
 
 
+def check_transition(p):
+    """Compare one-sided slopes and curvatures across both ends of the
+    eyelid blending interval, including the retessellation boundary.
+    Derivatives are of the signed field, millimetres in the eye frame.
+    """
+    import orbits
+    theta=np.arange(128)*np.pi/64
+    c,s=np.cos(theta),np.sin(theta)
+    u,v=sculpt.lid_curve(c,s,p)
+    axes=orbits.basis(1)
+    pole=np.array([orbits.APEX,p['eyeY']-sculpt.HEAD_DROP,p['eyeSep']])
+    worst=np.zeros(2)
+    for radius in (.32,6.8,9.8):
+        # Find the actual offset contour, including the inner canthus.
+        r=np.full_like(u,radius)
+        for _ in range(9):
+            h,k=u+r*c,v+r*s
+            r+=radius-sculpt.orbital_field(h,k,p)[0]
+        base=orbits.project(np.c_[h,k,np.zeros_like(k)],pole,axes,p)
+        x,y,z=(pole+base@axes).T
+        y+=sculpt.HEAD_DROP+sculpt.FLOOR_OFFSET
+        def jet(delta):
+            f=[]
+            for j in range(4):
+                a,b,e=(axes[0][:,None]*c+axes[1][:,None]*s)*j*delta
+                f.append(sculpt.head(x+a,y+b,z+e,p))
+            return np.array([(-3*f[0]+4*f[1]-f[2])/(2*delta),
+                (2*f[0]-5*f[1]+4*f[2]-f[3])/delta**2])
+        worst=np.maximum(worst,np.max(np.abs(jet(.003)-jet(-.003)),axis=1))
+    return worst.tolist()
+
 def check():
     p = json.loads(Path(__file__).with_name('shape.json').read_text())
     with np.load(sculpt.WORK/'Dango.npz',allow_pickle=False) as data:
@@ -111,9 +142,9 @@ def check():
             values.append(float(np.median(web)-contact))
         pads[limb]=values
         assert 2.9<=values[0]<=3.2 and all(2.6<=h<=3.2 for h in values[1:]),values
-    assert 51<=ear_height<=54 and 22.5<=projection<=24
-    assert 1.26<=rx/ry<=1.31 and 9<=angle<=13
-    assert 11.4<=rx*1000<=12.2 and 9.06<=ry*1000<=9.24
+    assert 49.2<=ear_height<=50.53 and 18.8<=projection<=20.2
+    assert .83<=ry/rx<=.87 and 9<=angle<=13
+    assert 11.4<=rx*1000<=12.2 and 9.96<=ry*1000<=10.55
     bridge = 2*(eye_z-rx*1000)
     assert 24.5<=eye_z<=26.5 and 1.05<=bridge/(2000*rx)<=1.22
     lip = [sculpt.lip_height(w) for w in (0,4,8,12,14)]
@@ -121,10 +152,10 @@ def check():
     cheek_y=y[np.argmax(np.where(cheek,z,-np.inf))]
     assert 234<cheek_y<244 and cheek_y<eye_y-16
     eye_plane_width=2*max(z[(x>141)&(np.abs(y-eye_y)<1.8)])
-    assert 132<eye_plane_width<137 and width-eye_plane_width>3
+    assert 134<eye_plane_width<138 and width-eye_plane_width>3
     covered = face["lidCoverage"]
-    assert .18<=covered<=.24
-    assert min(patches)>=9 and max(patches)<=13, patches
+    assert .10<=covered<=.13
+    assert min(patches)>=6.5 and max(patches)<=8, patches
     assert sym==0 and max(np.abs(feet))==0
     # Intersect the sagittal seam. A flat flank can have long triangles
     # spanning the entire sample band, especially near the sacrum.
@@ -143,12 +174,23 @@ def check():
     paw=np.ptp(z[(x>88)&(x<154)&(y<25)&(z>0)])
     tip=np.ptp(z[(bone==13)&(y>400)])
     assert 41<wrist<46 and 45<paw<50 and 35<tip<40
-    metrics = dict(back_y_mm=back,abdomen_y_mm=belly,volume_litres=mesh.volume/1e6,
+    jets=check_transition(p)
+    assert max(jets)<.001,jets
+    # The luminance split is in sRGB under neutral light. Weight triangles
+    # by area so that extra topology at joints cannot skew pattern coverage.
+    import coat
+    sample=mesh.triangles_center
+    xx,yy,_=sample.T
+    sel=(xx>-131)&(xx<94)&(yy>124)&(yy<265)
+    rgb=269.025*coat.paint(sample[sel]*.001,face,sculpt.tail_path,0,0)**(1/2.4)-14.025
+    coverage=np.average(rgb@[.2126,.7152,.0722]<88,weights=mesh.area_faces[sel])
+    assert .60<coverage<.65,coverage
+    metrics = dict(orbit_jet_residuals=jets,dark_coat_fraction=coverage,back_y_mm=back,abdomen_y_mm=belly,volume_litres=mesh.volume/1e6,
                    forearm_width_mm=wrist,front_paw_width_mm=paw,tail_tip_width_mm=tip,
                    vertices=len(v),triangles=len(mesh.faces),watertight=bool(mesh.is_watertight),
                    components=int(mesh.body_count),euler=int(mesh.euler_number),symmetry_p99_mm=sym,
                    feet_mm=feet,lid_relief_mm=relief,brow_overhang_mm=overhang,
-                   iris_top_coverage=covered,temple_hollow_mm=hollow,
+                   upper_lid_drop_mm=1000*face["upperLidDrop"],iris_top_coverage=covered,temple_hollow_mm=hollow,
                    head_width_mm=width,head_height_mm=height,face_aspect=width/height,
                    chest_width_mm=chest,head_chest_ratio=width/chest,
                    crown_drop_22mm=dome,muzzle_span_mm=muzzle,cheek_profile_mm=arc,

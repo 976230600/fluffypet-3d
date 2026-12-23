@@ -26,17 +26,12 @@ export class PetWalker {
   private desiredIdleHeading: number | null = null
   private roomRadiusX = 1.28
   private roomRadiusZ = 0.98
-  private waypointIndex = 0
+  private waypointIndex = -1
 
-  // Smooth curated scenic loop waypoints mixed with gentle randomness
+  // Long sides and rounded corners, visited in order. Skipping a corner
+  // here would force an about-face immediately after a rest.
   private readonly patrolPoints: [number, number][] = [
-    [0.75, 0.42],
-    [0.95, -0.45],
-    [0.12, -0.78],
-    [-0.82, -0.38],
-    [-0.95, 0.45],
-    [-0.18, 0.72],
-    [0.45, 0.15]
+    [.83,.16], [.69,-.61], [-.74,-.62], [-.92,.31], [-.35,.63], [.80,.59]
   ]
 
   setUserTarget(worldX: number, worldZ: number) {
@@ -51,10 +46,10 @@ export class PetWalker {
   pickNextRoamTarget() {
     this.pauseTimer = 0
     this.pauseDuration = 1.15 + Math.random() * 0.8
-    this.waypointIndex = (this.waypointIndex + 1 + Math.floor(Math.random() * 2)) % this.patrolPoints.length
+    this.waypointIndex = (this.waypointIndex + 1) % this.patrolPoints.length
     const [bx, bz] = this.patrolPoints[this.waypointIndex]
-    const jx = (Math.random() - 0.5) * 0.32
-    const jz = (Math.random() - 0.5) * 0.32
+    const jx = (Math.random() - 0.5) * 0.072
+    const jz = (Math.random() - 0.5) * 0.072
     this.target.set(
       max(-this.roomRadiusX, min(this.roomRadiusX, bx + jx)),
       0,
@@ -77,6 +72,7 @@ export class PetWalker {
 
   resetToCenter() {
     this.pos.set(0, 0, 0)
+    this.waypointIndex = -1
     this.heading = 0
     this.desiredIdleHeading = null
     this.walkPhase = 0
@@ -106,22 +102,31 @@ export class PetWalker {
         }
       } else {
         const diff = wrapAngle(atan2(-dz, dx) - this.heading)
-        targetTurn = max(-1, min(1, diff / 0.75))
-        // Shorter steps through a turn, full reach when heading straight.
-        const period = PERIOD
-        const align = 0.20 + 0.80 * max(0, cos(diff))
-        targetSpeed = stride / period * walkWeight * align * min(1, dist / 0.22)
+        // Limit curvature as well as angular velocity. Turn across a
+        // broad arc, easing into the selected point for the last step.
+        const alignment = .83 + .17 * max(0, cos(diff))
+        const braking = min(1, dist / .146)
+        targetSpeed = stride / PERIOD * walkWeight * alignment * braking
+        const steering = max(-1, min(1, diff / .49))
+        targetTurn = steering * min(1, targetSpeed / .132)
+        // A very near target can lie inside the turning circle. If it
+        // is already beside a forepaw, stop instead of orbiting it.
+        if (dist < .149 && Math.abs(diff) > 1.18) {
+          targetSpeed=targetTurn=0
+          this.pauseTimer+=dt
+          if(this.pauseTimer>2.4)this.pickNextRoamTarget()
+        }
       }
     } else if (this.desiredIdleHeading !== null && !isBeingPetted) {
       const diff = wrapAngle(this.desiredIdleHeading - this.heading)
       const step = diff * (1 - Math.exp(-4.5 * dt))
-      this.heading = wrapAngle(this.heading + max(-3.6 * dt, min(3.6 * dt, step)))
+      this.heading = wrapAngle(this.heading + max(-.62 * dt, min(.62 * dt, step)))
       if (Math.abs(diff) < 0.01) this.desiredIdleHeading = null
     }
 
-    this.turnRate += (targetTurn - this.turnRate) * (1 - Math.exp(-11 * dt))
-    if (active) this.heading = wrapAngle(this.heading + 1.02 * this.turnRate * dt)
-    this.speed += (targetSpeed - this.speed) * (1 - Math.exp(-(active ? 6.5 : 12) * dt))
+    this.turnRate += (targetTurn - this.turnRate) * (1 - Math.exp(-5.2 * dt))
+    if (active) this.heading = wrapAngle(this.heading + .605 * this.turnRate * dt)
+    this.speed += (targetSpeed - this.speed) * (1 - Math.exp(-(active ? 6.0 : 10) * dt))
     if (this.speed < 0.0005) this.speed = 0
     // Integrate around the midpoint of a turn, even across the +/- PI seam.
     const heading = startHeading + 0.5 * wrapAngle(this.heading - startHeading)
@@ -132,7 +137,7 @@ export class PetWalker {
     // Shorten the arc on approach. Advance by actual ground travel so the
     // supporting paw cancels forward motion on a straight, level stride.
     const fullStride = stride * (active ? walkWeight : 1)
-    const cadence=(1+.26*Math.abs(this.turnRate))/PERIOD
+    const cadence=1/PERIOD
     this.normalizedSpeed=min(1,this.speed/(fullStride*cadence))
     if (!this.normalizedSpeed) return
     const travel=hypot(this.pos.x-x,this.pos.z-z)
