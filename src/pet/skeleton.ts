@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { contactEnvelope, pickingMesh } from './support'
 import { sampleStride, stridePhase, swingAmount, STANCE, TOE_OFF } from '../animation/gait'
 export { STANCE, TOE_OFF, PERIOD, sampleStride, strideDistance, stridePhase } from '../animation/gait'
 import type { GlbModelKey, GlbPetSurfaceData } from './glbCatLoader'
@@ -134,6 +135,7 @@ export interface PoseInput {
   weights: [number, number, number, number] // [sit, loaf, walk, stand]
   walkPhase: number
   ground?: {pos: THREE.Vector3; heading: number}
+  transition?: number
   walkSpeed: number
   turnRate: number
   petIntensity: number
@@ -183,38 +185,86 @@ export class PetSkeleton {
   private plants = Array.from({length:4},()=>({x:0,z:0,yaw:0,dx:0,dz:0,twist:0,locked:false}))
   private globalPose = new THREE.Matrix4()
 
+  private envelope?: ReturnType<typeof contactEnvelope>
+  private seeds=new Int32Array(9)
+  private levels?: Float64Array
   setContactSurface(surface: GlbPetSurfaceData) {
+    this.envelope=contactEnvelope(surface)
+    this.levels=new Float64Array(this.envelope.seeds.length)
+    pickingMesh(surface)
     for (const plant of this.plants) plant.locked=false
     this.contact = surface
   }
 
   private lowestY(minima?: number[], ribFloor?: number) {
-    if (!this.contact) return 0
-    const { positions: p, skinIndices: bones, skinWeights: w } = this.contact
-    let floor = Infinity
-    for (let i = 0, k = 0; i < p.length; i += 3, k += 4) {
-      let y = 0
-      for (let j = k; j < k + 4 && w[j] > 0; j++) {
-        const e = this.matrices[bones[j]].elements
-        y += (e[1] * p[i] + e[5] * p[i + 1] + e[9] * p[i + 2] + e[13]) * w[j]
+    if (!this.contact || !this.envelope) return 0
+    const {positions:p,skinIndices:bones,skinWeights:w}=this.contact
+    const {seeds,offset,edges}=this.envelope
+    const matrices=this.matrices
+    const height=(id:number)=>{
+      let y=0
+      for(let k=id*4;k<id*4+4 && w[k]>0;k++){
+        const e=matrices[bones[k]].elements
+        y+=(e[1]*p[3*id]+e[5]*p[3*id+1]+e[9]*p[3*id+2]+e[13])*w[k]
       }
-      floor = min(floor, y)
-      if (minima) {
-        const bone = bones[k]
-        const group = bone <= 2 ? 0 : bone === 3 ? 3 : bone <= 7 ? 1 : bone <= 13 ? 2 : 3
-        minima[group] = min(minima[group], y)
-        if (ribFloor!==undefined && bone===2) {
-          // Only the chest and part of the neck move during this solve.
-          // Divide each vertex's clearance by its movable skin weight.
-          let weight=w[k]
-          for(let j=k+1;j<k+4;j++) if(bones[j]===3) weight+=.44*w[j]
-          minima[8]=min(minima[8],(y-ribFloor)/weight)
-        }
-        if (bone>=14 && minima.length>=8) {
-          const limb=bone>=26 ? bone-24 : Math.floor((bone-14)/3)
-          minima[4+limb]=min(minima[4+limb],y)
-        }
+      return y
+    }
+    const rib=(id:number,y:number)=>{
+      const k=id*4
+      let load=w[k]
+      for(let j=k+1;j<k+4;j++)if(bones[j]===3)load+=.44*w[j]
+      return (y-ribFloor!)/load
+    }
+    const group=(b:number)=>b<3?0:b===3?3:b<=7?1:b<=13?2:3
+    const limb=(b:number)=>b<14?-1:b>=26?b-24:Math.floor((b-14)/3)
+    let floor=Infinity, best=0
+    const levels=this.levels!
+    const record=(id:number,key:number,value:number)=>{
+      if(value<minima![key]){minima![key]=value;this.seeds[key]=id}
+    }
+    for(let i=0;i<seeds.length;i++){
+      const id=seeds[i],y=levels[i]=height(id)
+      if(y<floor){floor=y;best=id}
+      if(minima){
+        const b=bones[id*4]
+        record(id,group(b),y)
+        if(b>=14 && minima.length>=8)record(id,4+limb(b),y)
+        if(b===2 && ribFloor!==undefined)record(id,8,rib(id,y))
       }
+    }
+    const refine=(id:number,level:number,key:number)=>{
+      for(let step=0;step<32;step++){
+        const start=id
+        for(let j=offset[start];j<offset[start+1];j++){
+          const v=edges[j],b=bones[4*v]
+          if(key>=0 && (key<4?group(b)!==key:key===8?b!==2:limb(b)!==key-4))continue
+          let y=height(v)
+          if(key===8)y=rib(v,y)
+          if(y<level){level=y;id=v}
+        }
+        if(id===start)break
+      }
+      return level
+    }
+    if(minima)for(let i=0;i<minima.length;i++)
+      if(isFinite(minima[i]))minima[i]=refine(this.seeds[i],minima[i],i)
+    if(minima){
+      for(let i=0;i<seeds.length;i++){
+        const id=seeds[i],b=bones[4*id],g=group(b),y=levels[i]
+        if(y<minima[g]+.007)minima[g]=min(minima[g],refine(id,y,g))
+        if(b>=14&&minima.length>=8&&y<minima[4+limb(b)]+.007){
+          const k=4+limb(b)
+          minima[k]=min(minima[k],refine(id,y,k))
+        }
+        if(b===2&&ribFloor!==undefined&&rib(id,y)<minima[8]+.01)
+          minima[8]=min(minima[8],refine(id,rib(id,y),8))
+      }
+    }else{
+      floor=refine(best,floor,-1)
+      // Nearby local minima may sit on different toes or either lip of
+      // a skin fold. Search the low band, not just the winning seed.
+      for(let i=0;i<seeds.length;i++)if(levels[i]<floor+.006)
+        floor=min(floor,refine(seeds[i],levels[i],-1))
     }
     return floor
   }
@@ -247,7 +297,7 @@ export class PetSkeleton {
     const belly = r.bellyY ?? 0.09
     const breath = .0015*sin(t*2.3)*(1-sleep) + .00125*sleep*sin(t*1.68) + .00025*sin(t*4.6-.8)
     const stride = TAU * walkPhase
-    const sway = (dango ? .0027 : .0038) * walk * sin(stride-.45)
+    const sway = (dango ? .0074 : .0038) * walk * sin(stride-.45)
     // The two loading pulses travel from the haunch through the lumbar
     // region to the chest. Keep the head stabilised against the chest.
     const pulse = 2 * stride + .4
@@ -261,8 +311,8 @@ export class PetSkeleton {
     // Load the rear haunches first. On a loaf both shoulder blades descend,
     // with a little extra width as the ribcage settles on the forelegs.
     const settle = dango ? smoothstep(0,0.30,turn) * (1-smoothstep(0.55,0.83,turn)) : 0
-    const hipDrop = dango ? .094 * sit + .092 * loaf - .018 * turn : (belly + (calico ? 0.003 : 0.009)) * rest - 0.045 * turn
-    const chestDrop = dango ? -.003 * sit + .081 * loaf - .005 * turn : 0.011 * sit + (belly + 0.001) * loaf - 0.037 * turn
+    const hipDrop = dango ? .115 * sit + .116 * loaf - .018 * turn : (belly + (calico ? 0.003 : 0.009)) * rest - 0.045 * turn
+    const chestDrop = dango ? -.001 * sit + .108 * loaf - .005 * turn : 0.011 * sit + (belly + 0.001) * loaf - 0.037 * turn
     const hip = add(r.pelvis, [
       (dango ? .043 : .035) * sit + .007 * loaf - (0.024 + 0.011 * sit) * stance + (dance?.hipShiftX ?? 0) * d * 0.55,
       -hipDrop + legRise + stance * (0.014 * (1 - rest) - 0.009 * sit) + hipBob + breath * 0.25 + bounce * (dango && bounce<0 ? .45-.245*sit : .45),
@@ -271,21 +321,21 @@ export class PetSkeleton {
     const chest = add(r.chest, [
       (dango ? -.041 : -.016) * sit + .004 * loaf + 0.021 * stance + (dance?.chestShiftX ?? 0) * d * 0.65,
       -chestDrop + legRise + stance * (0.004 + 0.034 * sit - 0.009 * loaf) - (dango ? .009 : .003) * walk - bob + breath + bounce * 0.75 + (dance?.chestLift ?? 0) * d * 0.55,
-      -sway + (dance?.chestSway ?? 0) * d * 0.6
+      -(dango ? .68 : 1)*sway + (dance?.chestSway ?? 0) * d * 0.6
     ])
     chest[1] += .011*push
     chest[2] += side*(.011*turn-.006*leanIn)
     const hipPitch = sit * (dango ? .47 : .32) + (dango ? .109*(loaf-turn) - .014*walk*sin(pulse+.24) : 0)
     const lean = d * (dance?.torsoLean ?? 0)
-    const hipM = scaleM(compose(rotY(-bend*.10+.041*walk*sin(stride-.12)), compose(rotX(.027*walk*cos(stride)),rotZ(hipPitch))), 1 + 0.12 * stance, 1 + 0.04 * stance, 1 + girth + (dango ? .069 : .04) * rest + 0.16 * stance + 0.18 * sit * stance)
+    const hipM = scaleM(compose(rotY(-bend*.10+.066*walk*sin(stride-.12)), compose(rotX(.064*walk*cos(stride-.31)),rotZ(hipPitch))), 1 + 0.12 * stance, 1 + 0.04 * stance, 1 + girth + (dango ? .069 : .04) * rest + 0.16 * stance + 0.18 * sit * stance)
     // Bring the sternum over the elbows as the scapulae slide back.
     const sitLift = dango ? sit : 0
-    const chestM = scaleM(compose(rotY(bend*.13-.048*walk*sin(stride+.17) + (dance?.shoulderTwist ?? 0) * d * 0.65),
+    const chestM = scaleM(compose(rotY(bend*.13-.06*walk*sin(stride+.17) + (dance?.shoulderTwist ?? 0) * d * 0.65),
       compose(rotX(.034*walk*cos(stride-.42)+(dance?.shoulderRoll ?? 0) * d * 0.68), rotZ(sit * (dango ? .25 : .24) + lean * 0.55 + (dango ? .013*walk*sin(pulse) : 0)))),
       1 + .08 * stance - .08 * sitLift, 1 + .06 * stance, 1 + girth + .045 * loaf + .18 * stance - .016 * sitLift)
     const spine = mix(hip, chest, 0.5)
     spine[1] += lumbarWave + (dango ? .015 : .009) * sit + (dango ? .0097*(loaf-turn) : .005*loaf)
-    spine[2]+=.0024*walk*cos(stride+.28)
+    spine[2]+=.0033*walk*cos(stride+.28)
     spine[2]-=side*(.012*turn+.009*leanIn)
     const spinePitch = Math.atan2(chest[1] - hip[1], chest[0] - hip[0]) -
       Math.atan2(r.chest[1] - r.pelvis[1], r.chest[0] - r.pelvis[0])
@@ -295,14 +345,17 @@ export class PetSkeleton {
 
     // A relaxed gaze with a small nuzzle. The skull stays rigid, and the
     // neck takes up the change in angle when the chin comes down to rest.
+    const lag=clamp(inp.transition??0,-2,2)*(1-turn)*(1-d)
     const head = add(chest, sub(r.head, r.chest))
+    head[1]+=.0048*lag
+    head[0]-=.0021*lag
     head[0] += (calico ? 0.023 : 0.003) - 0.009 * sit + 0.011 * loaf + 0.014 * walk + 0.018 * turn
     head[1] += (calico ? -0.012 : -0.004) - 0.013 * walk - 0.014 * loaf + 0.0025 * pet +
       0.0013 * sin(t * 1.7) + bob * 0.65
     if (dango) {
       head[0] -= .016 * sit - .005 * walk + .021*motion.reach
       head[0] += .011*(loaf-turn)
-      head[1] += .033*motion.reach + .007*sit - .030*loaf - .004*walk - .024*snooze - .003*leanIn
+      head[1] += .033*motion.reach + .022*sit - .012*loaf - .004*walk - .024*snooze - .003*leanIn
     }
     head[0] += (0.009 - 0.021 * sit) * stance
     head[1] += stance * (0.004 * sit - 0.024 * (1 - rest) - 0.004 * loaf)
@@ -314,15 +367,15 @@ export class PetSkeleton {
     head[2] += (dance?.headSwayZ ?? 0) * d * 0.62
     if(dango){
       head[1]+=walk*(.0105-breath-.00085*sin(t*1.7))+.35*bob
-      head[2]+=.86*sway
+      head[2]+=.53*sway
     }
-    const yaw = (inp.lookX * 0.20 + 0.046 * sin(0.84 * t) + 0.026 * sin(1.39 * t)
+    const yaw = (inp.lookX * 0.20 + .128*reaction.attention*(1-walk) + 0.046 * sin(0.84 * t) + 0.026 * sin(1.39 * t)
       - (dango ? .04 + .32 * rest - .29*snooze : scaledAdult ? 0.39 : 0.25) * (1 - walk) + bend * 0.32) * look * (1 - d) +
       (dance?.headYaw ?? 0) * d - (dango ? .34+.12*supine : .12)*side*turn
     const pitch = (calico ? -0.125 : scaledAdult ? -0.16 : dango ? -.023 : -0.05) + 0.02 * sit + (dango ? -.067 : .017) * walk - 0.015 * loaf +
       ((inp.lookY * 0.14 + 0.02 * sin(t * 1.5))*(1-(dango ? .87 : 0)*walk) + pet * 0.068) * look * (1 - d) +
       ((dance?.headPitch ?? 0) * 0.68 + (scaledAdult ? 0.28 : 0.14)) * d - (dango ? .53-.23*supine : .43)*turn - .17*snooze + .088*motion.reach + .12*push
-    const tilt = (dango ? 0.036 : 0.028) * sin(t * 0.78) + pet * 0.046 * sin(t * 2.35) +
+    const tilt = .048*reaction.attention*(1-walk) + (dango ? 0.036 : 0.028) * sin(t * 0.78) + pet * 0.046 * sin(t * 2.35) +
       (dance?.headRoll ?? 0) * d * 0.74 + side * ((dango ? .56+.86*supine : scaledAdult ? .43 : .72)*turn+.115*leanIn)
     const headScale = this.isCurledBackTail || dango ? 1 : scaledAdult ? 0.722 + 0.155 * turn : kitten ? 0.97 : 1.05
     const headM = scaleM(compose(rotX(tilt), compose(rotY(yaw), rotZ(pitch))), headScale, headScale, headScale)
@@ -334,7 +387,7 @@ export class PetSkeleton {
     const tuckNeck = dango ? (loaf - turn) : 0
     const neckM = compose(rotX(tilt * .46), compose(rotY(yaw * .5), rotZ(pitch * .45 + .11 * sit - .34*tuckNeck)))
     cervical[0] += .003*tuckNeck
-    cervical[1] += .003*snooze - .003*tuckNeck
+    cervical[1] += .0015*lag + .003*snooze - .003*tuckNeck
     this.writeBone(3, r.neck, cervical,
       scaleM(neckM, 1 - .18*stance, 1 - .09*stance+.018*snooze, 1 - .21*stance + .075*tuckNeck + .026*sitLift))
     this.writeBone(4, r.head, head, headM)
@@ -348,7 +401,9 @@ export class PetSkeleton {
       const style = inp.morph.earStyle
       const fold = style === 'folded' ? -1.08 : style === 'floppy' ? -1.27 : 0
       const axis = style === 'bunny' ? 1.72 : 1
-      const pinna = compose(rotX(spread), rotZ(fold - 0.07 * pet - 0.24 * flick))
+      const earMotion=reaction.listen[i]
+      const pinna=compose(rotY((i?1:-1)*earMotion.yaw),
+        compose(rotX(spread+(i?-1:1)*earMotion.spread),rotZ(fold-.07*pet-.24*flick-earMotion.pitch)))
       this.writeBone(6 + i, ear, atHead(ear), compose(headM, scaleM(pinna, 1, axis, 1)))
     }
 
@@ -468,13 +523,17 @@ export class PetSkeleton {
     const target=this.limbPose[i]
     const {pawFrame,fold,cycle,push,curl}=target
     const foot=add(target.foot,correction)
-    let base=add(target.base,mul(correction,.25))
+    let base=add(target.base,mul(correction,front ? .25 : .96))
     const upper=Math.hypot(...sub(knee,root)), lower=Math.hypot(...sub(ankle,knee))
     let cuff=add(foot,applyM(pawFrame,sub(ankle,pad)))
     if(!front){
       const length=Math.hypot(...sub(ankle,pad))
       const unit=(v:Vec3)=>mul(v,1/Math.max(1e-7,Math.hypot(...v)))
-      const angle=Math.atan2(ankle[1]-pad[1],pad[0]-ankle[0])-.83*fold-.25*curl+.305*push-.272*cycle
+      const freeAngle=Math.atan2(ankle[1]-pad[1],pad[0]-ankle[0])-.49*fold-.25*curl+.305*push-.272*cycle
+      // Keep a definite hip-to-hock axis as the hind paw folds under
+      // the body. Passing through the hip flips the knee pole.
+      const limit=Math.asin(clamp((base[1]-foot[1]-.013)/length,-.85,1))
+      const angle=Math.min(freeAngle,limit)-.25*Math.max(0,.13-Math.abs(freeAngle-limit))**2/.13
       let direction:Vec3=[-cos(angle),sin(angle),0]
       // Swing the hock onto its reach cone as the toes push off.
       const hip=sub(base,foot), d=Math.hypot(...hip)
@@ -706,6 +765,13 @@ export class PetSkeleton {
           foot[1]+=toe*(-sin(pitch)+walk*sin(flex))+paw[1]*(cos(pitch)-1-walk*(cos(flex)-1))
         }
         const base=add(root,shift)
+        base[1]+=(front ? .001 : .002)*(inp.transition??0)*(1-turn)
+        // Fold the scapula back above tucked wrists. The longer adult
+        // humerus needs headroom to clear the floor in the sphinx pose.
+        if(front){
+          base[0]-=.047*(loaf-turn)-.042*reachFloor
+          base[1]+=.023*(loaf-turn)-.011*reachFloor
+        }
         const blade=sin(TAU*(phase-.091))
         const piston=front ? .00735 : .0028
         // Unfold the hock while the toe still has purchase, then let
@@ -713,8 +779,8 @@ export class PetSkeleton {
         // Ease through the support boundary rather than reversing at
         // toe-off. The hock lags slightly as the digits start rising.
         const push=walk*smoothstep(.525,.769,phase)*(1-smoothstep(.743,.916,phase))
-        base[0]+=(front ? .013*sit : 0)+walk*(front ? .152 : .115)*step
-        base[1]+=piston*blade*walk-(front ? .0015*cycle : 0)
+        base[0]+=(front ? .013*sit : 0)+walk*(front ? .245 : .215)*step
+        base[1]+=(front?0:.006*d*sit)+piston*blade*walk-(front ? .0015*cycle : 0)
         base[2]+=side*(front?.002*loaf:.003*rest)
         this.limbPose[i]={base,foot,pawFrame,fold:(front?loaf:rest)-turn,cycle,push,curl,walking:walk>0 && inp.weights[2]>.9}
         this.solveLeg(i)
@@ -781,37 +847,30 @@ export class PetSkeleton {
     const matrix=this.tailBasis, bend=this.tailBend
     origin.fromArray(tail[0]).applyMatrix4(this.matrices[0])
     const frame=this.tailFrame.setFromRotationMatrix(matrix.extractRotation(this.matrices[0]))
-    const lifted=[0,.80,1.34,1.55,2.05,2.69]
-    // Absolute elevations of the free caudal links, in radians.
-    // A relaxed base settles into a shallow dip before the tip curls up.
-    const stroll=[0,.369,.377,.445,.592,.847]
-    const wrap=[0,.62,1.41,2.21,2.99,3.46]
-    const drape=[0,.24,.55,.93,1.38,1.84]
-    const descent=[0,.52,.83,.78,.39,.10]
     for(let i=0;i<6;i++){
       const u=i/5
       root.fromArray(tail[i])
       seg.fromArray(tail[i+1]).sub(root)
       const len=seg.length()
-      const wave=sin(1.53*time-1.55*u)+.33*sin(.89*time-2.13*u)
+      const wave=sin(1.27*time-1.55*u+.4*sin(.64*time))+.36*sin(.78*time-2.13*u)
       // Balance follows a much slower clock than the footfalls.
-      const curl=sin(1.39*time-1.67*u)
+      const curl=sin(1.40*time-1.32*u)+.23*sin(TAU*inp.walkPhase-1.7*u)
       const wag=wave*(.13-.118*walk)
         + .19*(1-.55*walk)*reaction.tailSwish*sin(time*3.2-u)
       const beat=d*sin((dance?.beatPhase??0)*PI-1.4*u)
       if(i===0){
         // A small sagittal flexion follows the rump, including during roll.
-        frame.multiply(bend.setFromAxisAngle(goal.set(0,0,1),.16*rest-.119*walk))
+        frame.multiply(bend.setFromAxisAngle(goal.set(0,0,1),.16*rest-.153*walk))
       } else {
-        const az=(rest-turn)*wrap[i]+turn*reaction.roll.side*drape[i]+walk*.011*sin(.83*time-2.1*u)
+        const az=(rest-turn)*(3.50*u-.093*sin(2*PI*u))+turn*reaction.roll.side*1.67*u+walk*.011*sin(.83*time-2.1*u)
           +u*((1-.72*rest+.27*turn)*wag+.16*(dance?.tailSwing??.8)*beat)
-        const clearance=.0220-.0022*u
+        const clearance=.0199-.0021*u
         const reach=clamp((floor+clearance-origin.y)/len,-1,1)
-        const falling=max(-descent[i],Math.asin(reach))
-        const moving=stroll[i]+.043*u*sin(1.17*time-2.67*u)
-        const standing=lifted[i]*(1-walk)+walk*moving+.055*wave*u*(1-walk)+u*(.035*pet+.06*beat)
+        const falling=max(-.89*sin(PI*(.94*u)),Math.asin(reach))
+        const moving=.455+.212*u*u-.028*sin(PI*u)+.028*u*sin(1.17*time-2.67*u)
+        const standing=(.302+2.15*u-.11*u*u)*(1-walk)+walk*moving+.062*wave*u*(1-walk)+u*(.035*pet+.06*beat)
         const elevation=standing*(1-rest)+falling*rest
-        const balance=(1-rest)*(.25*(1-walk)*smoothstep(0,.52,u)*sin(1.15*time-u*1.7)+walk*.209*u*curl)
+        const balance=.109*rest*u*u*wave+(1-rest)*(.21*(1-walk)*smoothstep(0,.52,u)*sin(1.15*time-u*1.7+.46*sin(.78*time))+walk*.251*u*curl)
         goal.set(-cos(az)*cos(elevation),sin(elevation),sin(az)*cos(elevation)+balance).normalize()
         tangent.copy(seg).normalize().applyQuaternion(frame)
         frame.premultiply(bend.setFromUnitVectors(tangent,goal)).normalize()

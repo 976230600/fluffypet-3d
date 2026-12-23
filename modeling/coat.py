@@ -178,7 +178,7 @@ def paint(points, face, tail, tailweight, segment):
     # Dark-backed, softly mottled pinnae and cool taupe concha.
     high,gap,extent,base=face['pinna']
     h=np.clip((y-300)/high,0,1)
-    dz=a-gap-extent*h+face['tipSplay']*h*(1-h)+5.7*(1-ramp(271,310,y))
+    dz=a-gap-extent*h+face['tipSplay']*h*(1-h)+3.1*(1-ramp(271,310,y))
     across=dz/(6.5+(base-6.5)*(1-h**1.06))
     plane=x-153-7.5*h+.66*dz-5*(1-ramp(271,310,y))
     mid=10.5*(1-h**1.35)*(mn(1,across**2)-.57)
@@ -196,7 +196,7 @@ def paint(points, face, tail, tailweight, segment):
     # solid charcoal regardless of orientation or tail movement.
     lengths=np.r_[0,np.cumsum(np.linalg.norm(np.diff(tail,axis=0),axis=1))]
     t=np.interp(segment,np.arange(7),lengths)/lengths[-1]
-    bands=ramp(-.5,.24,cos(t*10.7*np.pi+.085*ripple+.076*flick))
-    tailcoat=mix(silvercoat*.85,ink,mx(.925*bands*(1-ramp(.699,.739,t)),ramp(.785,.804,t+.002*g)))
+    bands=ramp(-.86,.79,cos(t*10.7*np.pi+.089*ripple+.109*flick))
+    tailcoat=mix(silvercoat*.85,ink,mx(.873*bands*(1-ramp(.699,.739,t)),ramp(.767,.823,t+.002*g)))
     coat=mix(coat,tailcoat,mx(tailweight,1-ramp(-192,-166,x)))
     return np.clip(((coat+12.1*speckle[:,None]+14.025)/269.025)**2.4,0,1).astype('f')

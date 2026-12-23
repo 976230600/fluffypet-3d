@@ -82,7 +82,7 @@ export class DanceController {
   }
 
   step(dt: number, bpm: number): DanceSample | null {
-    const speed = dt / 0.85
+    const speed = dt / 1.06
     this.progress = this.active ? min(1, this.progress + speed) : max(0, this.progress - speed)
     if (this.progress <= 0.001) {
       this.beatPhase = 0
@@ -97,7 +97,7 @@ export class DanceController {
     // shortest arc so returning to the neutral pose never unwinds a full turn.
     if (this.transition) {
       this.transitionTime += dt
-      const blend = smooth(0, 0.35, this.transitionTime)
+      const blend = smooth(0, 0.49, this.transitionTime)
       const prev = this.transition
       for (const key of Object.keys(next) as Array<keyof DanceSample>) {
         if (key === 'id' || key === 'sparkleTrigger' || key === 'beatPhase' || key === 'seat' ||

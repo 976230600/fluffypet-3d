@@ -8,6 +8,7 @@ from skimage.measure import marching_cubes
 from scipy.sparse import coo_matrix
 from scipy.spatial import cKDTree
 import trimesh
+from scipy.interpolate import CubicSpline
 import fast_simplification
 
 WORK = Path(__file__).resolve().parents[2] / 'output' / 'pet-3d-studio' / 'Mochi'
@@ -18,7 +19,7 @@ HEAD_DROP = 22.
 BODY_DROP = 12.
 EYE_SLOPE = np.tan(np.deg2rad(12.4))
 YAW = np.deg2rad(7.25)
-R, APEX, IRIS = 18.25, 218.35, 11.85
+R, APEX, IRIS = 18.25, 218.35, 11.32
 FLOOR_OFFSET = .7
 EAR_X, EAR_Y = 153., 300.
 def ease5(a,b,x):
@@ -70,7 +71,25 @@ def orbital_skin(x,y,z,p,d):
 
 
 tail_path = np.array([[-159,208,0],[-204,222,0],[-244,249,0],[-271,290,0],
-                      [-278,339,0],[-268,387,0],[-238,425,0]],float)-[0,BODY_DROP,0]
+                      [-278,339,0],[-268,387,0],[-238,425,0]],float)+[0,2,0]
+tail_spline=CubicSpline(np.arange(7),tail_path,bc_type='natural')
+tail_samples=tail_spline(np.linspace(0.,6.,49))
+
+def mouth_offset(z):
+    return .78*np.tanh(z/4.6)*(1-smooth(13.,24.,np.abs(z)))
+
+def mouth_profile(z):
+    return lip_height(np.abs(z))-HEAD_DROP+mouth_offset(z),1.125*(1-smooth(1.,13.,np.abs(z-.65)))
+
+def sculpt_lips(v):
+    """Depress the mouth opening inside a single closed volume."""
+    x,y,z=v.T
+    center,r=mouth_profile(z)
+    h=y-lip_height(np.abs(z))+HEAD_DROP
+    weight=smooth(205,222,x)*(1-smooth(4.,12.,np.abs(h)))*(1-smooth(18.,24.,np.abs(z)))
+    y+=weight*mouth_offset(z)
+    x-=weight*(1.48*r*np.exp(-(h/1.24)**4)+.38*np.exp(-(h/2.4)**2))
+
 
 def smooth(a,b,x):
     u = np.clip((x-a)/(b-a),0,1)
@@ -94,7 +113,7 @@ def ear_frame(x,y,z,p):
     # outwards, leaving a small recurved pocket near the lower outer edge.
     h = np.clip((y-EAR_Y)/(p['earEnd']-EAR_Y),0,1)
     seat = 1-smooth(271,310,y)
-    v = z-p['earGap']-p['earSpread']*h+p['tipSplay']*h*(1-h)+5.7*seat
+    v = z-p['earGap']-p['earSpread']*h+p['tipSplay']*h*(1-h)+3.1*seat
     w = 6.5+(p['earBase']-6.5)*(1-h**1.06)
     u = x-EAR_X-7.5*h+.66*v-5*seat
     return h,u,v,w
@@ -134,12 +153,12 @@ def head(x,y,z,p):
     # Distinct occiput, paired parietal wings and short frontal plate.
     # The forehead rolls back over a low crown. Orbital relief is
     # separate from the vault so it cannot inflate the whole forehead.
-    skull=e(163,277,0,49,46,57)
+    skull=e(163,277,0,49,45,56)
     parietal=e(163,283,24,41,37,32)
     d=join(skull,parietal,14.)
     d=join(d,e(186,282,0,29,35.5,44.5),12.)
-    d=join(d,e(170,266,32,42,38,36.7),17.)
-    d=join(d,e(176,251,30,35,24,33),12.)
+    d=join(d,e(170,266,30,42,38,34.9),17.)
+    d=join(d,e(176,251,28.5,35,24,32),12.)
     d=join(d,e(195,267,30,20.2,18,22),10.)
     d=join(d,e(195.2,287.,22,24.1,20.,26),11.)
     d=join(d,e(198,284,0,17,19,17),9.)
@@ -155,7 +174,7 @@ def head(x,y,z,p):
         -.44*np.exp(-(u/21.)**2-((v-12.)/11.)**2))
     # Broad, soft mandibular shelf meeting the chin below the whiskers.
     d = join(d,e(181,247,24,28,20,26),14.)
-    d = join(d,e(202.4,p['jawY'],0,21.,13.2,p['jaw']),12.)
+    d = join(d,e(202.9,p['jawY'],0,21.,13.4,p['jaw']),12.)
     # The nasal bones form a low wedge to the wide planum. The
     # whisker cushions sit on the maxilla, split by the philtrum.
     d=join(d,e(208,266,0,15.65,17.2,18.2),10.)
@@ -184,15 +203,15 @@ def trunk(x,y,z,p):
     hip = 1-smooth(-106,-24,x)
     shoulder = smooth(4,89,x)
     breadth = p['rib']+(p['hip']-p['rib'])*hip+(p['ruff']-p['rib'])*shoulder
-    axis = 167+2.2*hip+3.4*shoulder
-    cap = (x-np.clip(x,-94,76))/81.
-    height = p['belly'] + 7.2*np.exp(-((x+12)/65)**2)-2.2*hip-2.4*shoulder
+    axis = 185+2.2*hip+3.4*shoulder
+    cap = (x-np.clip(x,-99,81))/78.
+    height = p['belly'] + 5.8*np.exp(-((x+12)/65)**2)-2.2*hip-2.4*shoulder
     # Let the pouch sag behind the ribs, keeping the sternum higher.
-    bottom = p['belly']-5.4+8.3*np.exp(-((x+36)/48)**2)-4*shoulder
+    bottom = p['belly']-4.4+5.7*np.exp(-((x+36)/48)**2)-4*shoulder
     radius = bottom+(height-bottom)*smooth(157,183,y)
     d = (np.sqrt(cap*cap+((y-axis)/radius)**2+(z/breadth)**2)-1)*77.
     # The mane rises out of the breast, following the short neck.
-    d = join(d,tube(x,y,z,(91,177,0),(147,239,0),p['neck']+6,p['neck']),33.)
+    d = join(d,tube(x,y,z,(91,194,0),(147,240,0),p['neck']+6,p['neck']),33.)
     return d
 
 def neck_blend(x,y):
@@ -225,23 +244,23 @@ def pad_profile(x,z,p):
 def limbs(x,y,z,p):
     e = lambda *args:ball(x,y,z,*args)
     f,a = p['legZ'],p['thighZ']
-    fore = tube(x,y,z,(107,158,f),(88,106,f),p['arm']+9,p['arm'])
-    fore = join(fore,tube(x,y,z,(88,108,f),(109,24,f),p['arm']-1,p['wrist']),10)
+    fore = tube(x,y,z,(107,181,f),(88,121,f),p['arm']+9,p['arm'])
+    fore = join(fore,tube(x,y,z,(88,123,f),(109,24,f),p['arm']-1,p['wrist']),10)
     # Lateral compression preserves the length of the hamstrings
     # without the spherical outer haunch of a capsule.
-    thigh = e(-98,142,a-3,50,65,p['thigh'])
-    muscle = tube(x,y,(z-a)*1.18,(-104,154,0),(-75,105,0),34,28)
+    thigh = e(-98,160,a-3,46,70,p['thigh'])
+    muscle = tube(x,y,(z-a)*1.18,(-104,179,0),(-75,120,0),31,25)
     thigh = join(thigh,muscle,12)
-    shin = tube(x,y,(z-a)*1.09,(-79,109,0),(-131,63,0),24.5,p['ankle']+1.4)
+    shin = tube(x,y,(z-a)*1.09,(-78,124,0),(-131,72,0),22.5,p['ankle']+1.4)
     rear = join(thigh,shin,11)
-    rear = join(rear,tube(x,y,z,(-131,63,a),(-110,20,a),p['ankle']+.6,p['ankle']),8)
+    rear = join(rear,tube(x,y,z,(-131,72,a),(-110,20,a),p['ankle']+.6,p['ankle']),8)
     leg = np.minimum(fore,rear)
     px = np.where(x>0,x-117,x+103)
     pz = np.abs(z-np.where(x>0,f,a))
     foot = ball(px,y,pz,-3,14.4,0,p['foot'],16.1,p['paw'])
     # A common fatty arch covers the distal phalanges. Joining four
     # exposed cylinders leaves dark vertical clefts even on unpainted skin.
-    arch=ball(px,y,pz,6.9,13.2,0,20.6,15.3,20.8)
+    arch=ball(px,y,pz,6.5,13.2,0,19.4,14.8,19.2)
     foot=join(foot,arch,5.6)
     # The toes separate only at their leading edge, below the furry instep.
     gap=np.exp(-(pz/1.12)**2)+np.exp(-((pz-8.45)/1.16)**2)
@@ -252,12 +271,21 @@ def limbs(x,y,z,p):
     radius = 1.35+4.7*(1-smooth(-3.,9.,px))*(1-smooth(.01,.25,pad))
     return -join(-leg,y-floor-.7,radius)
 
+def tail_coordinate(x,y):
+    # Distance in the sagittal plane is sufficient for the neutral tail.
+    d2=1e9
+    phase=0.
+    for j,(a,b) in enumerate(zip(tail_samples,tail_samples[1:])):
+        dx,dy=(b-a)[:2]
+        u=np.clip(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy),0,1)
+        r=(x-a[0]-dx*u)**2+(y-a[1]-dy*u)**2
+        phase=np.where(r<d2,(j+u)/8.,phase)
+        d2=np.minimum(d2,r)
+    return d2,phase
+
 def tail(x,y,z,p):
-    d = 1e5
-    for j,(a,b) in enumerate(zip(tail_path,tail_path[1:])):
-        rad = p['tail']
-        d = join(d,tube(x,y,z,a,b,rad-j*.40+(2.8 if j==0 else 0),rad-(j+1)*.40),6.)
-    return d
+    d2,q=tail_coordinate(x,y)
+    return np.sqrt(d2+z*z)-p['tail']+2.25*ease5(0,6,q)-2.3*(1-ease5(0,1.5,q))
 
 def field(x,y,z,p):
     z = np.abs(z)
@@ -268,13 +296,13 @@ def field(x,y,z,p):
 def volume(p,step):
     # Only evaluate each anatomical field in its padded support box.
     lo = np.array([-313,-12,-96])
-    hi = np.array([262,457,96])
+    hi = np.array([262,466,96])
     lo = np.floor(lo/step)*step
     axes = [np.arange(a,b,step,dtype='f') for a,b in zip(lo,hi)]
     grid = np.full(tuple(map(len,axes)),80.,'f')
     for fn,start,end,k in [(trunk,(-215,42,-113),(210,326,105),15),
                            (limbs,(-184,-12,-103),(163,240,103),15),
-                           (tail,(-312,142,-50),(-119,456,43),16),
+                           (tail,(-312,142,-50),(-119,464,43),16),
                            (head,(75,152,-92),(260,394,90),13)]:
         sl = tuple(slice(max(0,int((a-l)/step)), int((b-l)/step)+1) for a,b,l in zip(start,end,lo))
         x,y,z = np.ix_(*[a[s] for a,s in zip(axes,sl)])
@@ -289,7 +317,7 @@ def refine_edges(mesh, soles=False):
     """Bisect shared plantar edges, including their transition triangles."""
     edges=mesh.edges_unique
     if soles:
-        selected=np.all(mesh.vertices[edges,1]<6.6,axis=1)
+        selected=np.all(mesh.vertices[edges,1]<6.6,axis=1)&(np.linalg.norm(mesh.vertices[edges[:,0]]-mesh.vertices[edges[:,1]],axis=1)>1.24)
     else:
         # Long forearm edges would bridge the elbow during a deep stretch.
         x,y,z=mesh.vertices[edges].mean(axis=1).T
@@ -297,10 +325,12 @@ def refine_edges(mesh, soles=False):
         selected=(x>13)&(x<171)&(y>18)&(y<178)&(lengths>10.)
         # Sub-millimetre nasal and lip tessellation and extra rings
         # around the pinnae, toe grooves and orbital boundary.
-        selected |= (x>177)&(y>208)&(y<287)&(lengths>1.46)
-        selected |= (x>216)&(y<248)&(y>212)&(lengths>.78)
-        selected |= (x>110)&(y>275)&(lengths>1.85)
-        selected |= (np.abs(x)>85)&(y<29)&(lengths>2.15)
+        selected |= (x>177)&(y>208)&(y<287)&(lengths>3.18)
+        ring=np.hypot((np.abs(z)-25.4)/18.,(y-257.1)/17.)
+        selected |= (x>193)&(ring>.81)&(ring<1.26)&(lengths>1.78)
+        selected |= (x>218)&(y<244)&(y>218)&(np.abs(z)<25)&(lengths>1.01)
+        selected |= (x>110)&(y>275)&(lengths>4.25)
+        selected |= (np.abs(x)>85)&(y<29)&(lengths>3.1)
     mid=np.full(len(edges),-1,dtype=np.int64)
     mid[selected]=len(mesh.vertices)+np.arange(selected.sum())
     v=np.vstack([mesh.vertices,mesh.vertices[edges[selected]].mean(axis=1)])
@@ -355,7 +385,7 @@ def mesh(p,step=1.7,faces=54500):
     # One pass of Taubin smoothing after edge collapse.
     trimesh.smoothing.filter_taubin(m,lamb=0.45,nu=0.47,iterations=4)
     m=refine_edges(m,soles=True)
-    for _ in range(3): m=refine_edges(m)
+    for _ in range(2): m=refine_edges(m)
     assert m.is_volume and m.euler_number==2 and m.body_count==1
     m.vertices[:,1] -= FLOOR_OFFSET
     x,y,z = m.vertices.T

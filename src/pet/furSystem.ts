@@ -6,9 +6,9 @@ import { BONE_COUNT } from './skeleton'
 import type { GlbPetSurfaceData } from './glbCatLoader'
 
 export const MAX_BRUSH_POINTS = 5
-export const MAX_STRANDS = 208000
-export const DEFAULT_STRANDS = 192000
-export const MIN_STRANDS = 48000
+export const MAX_STRANDS = 128000
+export const DEFAULT_STRANDS = 108000
+export const MIN_STRANDS = 32000
 
 const COMMON_SKIN_GLSL = `
 ${upperLidGLSL}
@@ -470,9 +470,8 @@ void main() {
 
 const FUR_VS = `
 // Per-vertex tapered ribbon: position.x = side (-1..1), position.y = t (0..1)
-// xyz = rest vertex, w = barycentric coordinate of this hair root
-attribute vec4 aTriA, aTriB, aTriC;
-attribute vec4 aBonesA, aBonesB, aBonesC;
+attribute vec3 aRoot;
+attribute vec4 aRootBones, aRootWeights;
 attribute vec3 aRootNorm;
 attribute vec3 aRootFlow;
 attribute vec2 aRootUv;
@@ -499,27 +498,11 @@ varying float vShadeRand;
 
 ${COMMON_SKIN_GLSL}
 
-// Integer part stores the bone ID; the fractional part stores half its
-// weight (so even a full weight cannot round up to the next ID).
-mat4 skinCorner(vec4 codes, float bary) {
-  vec4 w = fract(codes) * 2.0 * bary;
-  mat4 m = uBoneMatrices[int(codes.x)] * w.x;
-  if (w.y > 0.0) m += uBoneMatrices[int(codes.y)] * w.y;
-  if (w.z > 0.0) m += uBoneMatrices[int(codes.z)] * w.z;
-  if (w.w > 0.0) m += uBoneMatrices[int(codes.w)] * w.w;
-  return m;
-}
-
 void main() {
-  // Skin each corner first, exactly like the surface, then interpolate.
-  // A root on a bending joint may depend on more than four bones.
-  mat4 a = skinCorner(aBonesA, aTriA.w);
-  mat4 b = skinCorner(aBonesB, aTriB.w);
-  mat4 c = skinCorner(aBonesC, aTriC.w);
-  mat3 skinR = mat3(a + b + c);
-  vec3 p = (a * vec4(relaxedMuzzle(aTriA.xyz), 1.0) + b * vec4(relaxedMuzzle(aTriB.xyz), 1.0) + c * vec4(relaxedMuzzle(aTriC.xyz), 1.0)).xyz;
-  vec3 bindPos = aTriA.xyz * aTriA.w + aTriB.xyz * aTriB.w + aTriC.xyz * aTriC.w;
-  p+=skinR*(slideLid(bindPos,aLid)-bindPos);
+  vec3 bindPos = aRoot;
+  mat4 skin = computeSkinMatrix(aRootBones, aRootWeights);
+  mat3 skinR = mat3(skin);
+  vec3 p = (skin * vec4(slideLid(relaxedMuzzle(bindPos),aLid),1.)).xyz;
   vec3 n = normalize(skinR * aRootNorm);
   vec3 flow = normalize(skinR * aRootFlow);
 
@@ -785,8 +768,8 @@ export class PetFurSystem {
       window.matchMedia?.('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 540
     )
     if (isMobileLike) {
-      this.totalAllocatedStrands = 96000
-      this.strandCount = 72000
+      this.totalAllocatedStrands = 72000
+      this.strandCount = 56000
     }
     this.dummyTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
     this.dummyTex.needsUpdate = true
@@ -841,6 +824,7 @@ export class PetFurSystem {
       uEyeR: { value: new THREE.Vector3(...surface.face.eyeR) },
       uEyeShape: { value: new THREE.Vector3(...surface.face.eyeShapeL) },
       uCatEye: { value: surface.isCurledBackTail ? 0 : 1 },
+      uFolliclesR: { value:new Float32Array((surface.face.folliclesR??surface.face.follicles)?.flat()??Array(48).fill(0)) },
       uFollicles: { value: new Float32Array(surface.face.follicles?.flat() ?? Array(48).fill(0)) },
       uGlobe:{value:surface.face.globeRadius??.0176},
       uCorneaDepth: { value: surface.face.corneaDepth ?? 0 },
@@ -853,7 +837,7 @@ export class PetFurSystem {
       uHappySquint: { value: 0.0 },
       uSoftness: { value: morph.furSoftness },
       uRetro: { value: 0 },
-      uDensityWidth: { value: 1.0 },
+      uDensityWidth: { value: this.densityWidth() },
       uViewportHeight: { value: 1080 },
       uSunDir: { value: new THREE.Vector3(0.55, 0.72, 0.42).normalize() },
       uSunColor: { value: new THREE.Color('#fff1d4') },
@@ -886,7 +870,7 @@ export class PetFurSystem {
 
     // 2. GPU Instanced Velvety Micro-Fur Ribbons (sampled ONLY on furred triangles — eyes & nose stay 100% crisp!)
     const ribbonGeo = new THREE.InstancedBufferGeometry()
-    const segs = 3
+    const segs = 2
     const rPos: number[] = []
     const rIdx: number[] = []
     for (let s = 0; s <= segs; s++) {
@@ -946,8 +930,9 @@ export class PetFurSystem {
     }
 
     const N = this.totalAllocatedStrands
-    const corners = Array.from({ length: 3 }, () => new Float32Array(N * 4))
-    const influences = Array.from({ length: 3 }, () => new Float32Array(N * 4))
+    const points=new Float32Array(3*N)
+    const bones=new Uint8Array(4*N)
+    const weights=new Uint16Array(4*N)
     const lids=surface.lids
     const roots = new Float32Array(N * 4)
     const aRootNorm = new Float32Array(N * 3)
@@ -957,17 +942,37 @@ export class PetFurSystem {
     const aFurP = new Float32Array(N * 4)
     const aSeed = new Float32Array(N * 4)
 
-    // Pack one rest vertex and all four influences per corner. Float32 stores
-    // the residual weight to within a few ppm at our current bone count.
-    const writeCorner = (corner: number, p4: number, v: number, bary: number) => {
-      const dst = corners[corner]
-      dst[p4] = positions[v * 3]
-      dst[p4 + 1] = positions[v * 3 + 1]
-      dst[p4 + 2] = positions[v * 3 + 2]
-      dst[p4 + 3] = bary
-      for (let i = 0; i < 4; i++) {
-        influences[corner][p4 + i] = skinIndices[v * 4 + i] + 0.5 * skinWeights[v * 4 + i]
+    // Accumulate the triangle's (at most twelve) influences once per
+    // root. The largest four travel with the strand in one compact set.
+    const sums=new Float32Array(BONE_COUNT), touched=new Uint8Array(12)
+    let nTouched=0
+    function add(v:number,bary:number){
+      for(let k=v*4;k<v*4+4;k++){
+        const id=skinIndices[k],w=skinWeights[k]*bary
+        if(w<=0)continue
+        if(!sums[id])touched[nTouched++]=id
+        sums[id]+=w
       }
+    }
+    function finish(start:number){
+      let total=0
+      const count=Math.min(4,nTouched)
+      for(let k=0;k<count;k++){
+        let best=k
+        for(let j=k+1;j<nTouched;j++)if(sums[touched[j]]>sums[touched[best]])best=j
+        const id=touched[best]
+        touched[best]=touched[k]; touched[k]=id
+        bones[start+k]=id
+        total+=sums[id]
+      }
+      let residual=65535
+      for(let j=1;j<count;j++){
+        weights[start+j]=Math.round(sums[touched[j]]*65535/total)
+        residual-=weights[start+j]
+      }
+      weights[start]=residual
+      for(let k=0;k<nTouched;k++)sums[touched[k]]=0
+      nTouched=0
     }
     const rng = mulberry32(20261221)
 
@@ -990,9 +995,8 @@ export class PetFurSystem {
       const p3 = s * 3
       const p4 = s * 4
       if(lids) for(let k=0;k<4;k++) roots[p4+k]=lids[i0*4+k]*w0+lids[i1*4+k]*w1+lids[i2*4+k]*w2
-      writeCorner(0, p4, i0, w0)
-      writeCorner(1, p4, i1, w1)
-      writeCorner(2, p4, i2, w2)
+      for(let c=0;c<3;c++)points[p3+c]=positions[i0*3+c]*w0+positions[i1*3+c]*w1+positions[i2*3+c]*w2
+      add(i0,w0);add(i1,w1);add(i2,w2);finish(p4)
 
       const nx = normals[i0 * 3] * w0 + normals[i1 * 3] * w1 + normals[i2 * 3] * w2
       const ny = normals[i0 * 3 + 1] * w0 + normals[i1 * 3 + 1] * w1 + normals[i2 * 3 + 1] * w2
@@ -1034,11 +1038,9 @@ export class PetFurSystem {
       aSeed[p4 + 3] = rng()
     }
 
-    for (let i = 0; i < 3; i++) {
-      const suffix = 'ABC'[i]
-      ribbonGeo.setAttribute('aTri' + suffix, new THREE.InstancedBufferAttribute(corners[i], 4))
-      ribbonGeo.setAttribute('aBones' + suffix, new THREE.InstancedBufferAttribute(influences[i], 4))
-    }
+    ribbonGeo.setAttribute('aRoot',new THREE.InstancedBufferAttribute(points,3))
+    ribbonGeo.setAttribute('aRootBones',new THREE.InstancedBufferAttribute(bones,4))
+    ribbonGeo.setAttribute('aRootWeights',new THREE.InstancedBufferAttribute(weights,4,true))
     if (lids) ribbonGeo.setAttribute('aLid',new THREE.InstancedBufferAttribute(roots,4))
     ribbonGeo.setAttribute('aRootNorm', new THREE.InstancedBufferAttribute(aRootNorm, 3))
     ribbonGeo.setAttribute('aRootFlow', new THREE.InstancedBufferAttribute(aRootFlow, 3))
@@ -1078,12 +1080,15 @@ export class PetFurSystem {
     this.group.add(this.furMesh)
   }
 
+  private densityWidth(){
+    return Math.min(1.78,1.22*Math.sqrt(DEFAULT_STRANDS/this.strandCount))
+  }
+  get strandLimit(){return this.totalAllocatedStrands}
   setStrandCount(count: number) {
     this.strandCount = Math.max(MIN_STRANDS, Math.min(this.totalAllocatedStrands, Math.round(count)))
     if (this.furMesh) {
       ;(this.furMesh.geometry as THREE.InstancedBufferGeometry).instanceCount = this.strandCount
-      const ratio = DEFAULT_STRANDS / this.strandCount
-      this.furMat.uniforms.uDensityWidth.value = Math.min(1.55, Math.sqrt(ratio))
+      this.furMat.uniforms.uDensityWidth.value = this.densityWidth()
     }
   }
 
@@ -1113,7 +1118,7 @@ export class PetFurSystem {
     brushTrail: BrushPoint[],
     blink: number,
     happySquint: number,
-    dance = 0
+    dance = 0, glance = 0
   ) {
     if (!this.undercoatMat || !this.furMat) return
     for (let i = 0; i < MAX_BRUSH_POINTS; i++) {
@@ -1135,7 +1140,7 @@ export class PetFurSystem {
     // Coupled fixation shifts. Use the same offset on both irises and
     // keep the reflected window fixed in the room.
     const fixation=Math.tanh(3.4*Math.sin(_time*1.29+.56*Math.sin(_time*.84)))
-    u.uGaze.value.set(.046*fixation,.023*Math.sin(_time*.96)).multiplyScalar(1-happySquint)
+    u.uGaze.value.set(.026*fixation+.094*glance,.023*Math.sin(_time*.96)).multiplyScalar(1-happySquint)
     this.optics?.pose(boneMatrices[4],u.uGaze.value)
     const sun=u.uSunColor.value
     const daylight=THREE.MathUtils.smoothstep((sun.r+sun.g+sun.b)/3,.66,1.28)

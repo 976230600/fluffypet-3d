@@ -71,10 +71,10 @@ void main(){
   colour=mix(colour,vec3(.345,.31,.159),.47*amber);
   colour*=.79+.099*f+.066*sin(angle*33.-r*7.);
   colour=mix(colour,vec3(.018,.024,.014),smoothstep(.816,.988,r));
-  float x=clamp(uSide*vOptic.x/.0121,-1.,1.);
+  float x=clamp(uSide*vOptic.x/.0115,-1.,1.);
   float arch=pow(max(0.,1.-x*x),.5)*(1.-.037*x*x);
   float closed=upperTravel(smoothstep(0.,.93,max(uBlink,uHappySquint)),uSide*vOptic.x);
-  float margin=.00266*x+.010275*arch-(.00069+uUpperLidDrop*arch)*arch*arch-.00135*smoothstep(.4,1.,-x);
+  float margin=.00253*x+.00976*arch-(.00069+uUpperLidDrop*arch)*arch*arch-.00135*smoothstep(.4,1.,-x);
   float gap=mix(margin,.00068*x+(.00088+.00204*uHappySquint)*(1.-x*x)-.0003,closed)-vOptic.y;
   float shade=smoothstep(.0001,.0081,gap);
   float lunar=exp(-89.*pow(abs(length(p+vec2(.095,.025))-.712),2.))*smoothstep(.16,.66,-p.y-.31*p.x);

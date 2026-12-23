@@ -143,5 +143,7 @@ def bake(v,tri,uv,face,tail,weight,phase,lids,flow):
     nearest=distance_transform_edt(~valid.reshape(SIZE,SIZE),return_indices=True,return_distances=False)
     for name,arr in [('silver',canvas),('grain',normal),('rough',rough)]:
         image=arr.reshape(SIZE,SIZE,3)[tuple(nearest)]
-        Image.fromarray(image).save(WORK/(name+'.jpg'),quality=95,subsampling=0)
+        pic=Image.fromarray(image)
+        if name!='silver':pic=pic.resize((1024,1024),Image.Resampling.LANCZOS)
+        pic.save(WORK/(name+'.jpg'),quality=84 if name=='silver' else 82,optimize=True,progressive=True)
     print('Atlas pixels',sum(valid.astype(np.int64)),flush=True)

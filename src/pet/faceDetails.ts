@@ -60,8 +60,8 @@ export class PetFaceAndPaws {
         const row = i / (count - 1)
         if (roots) {
           // Root positions are the exact points used by the follicle shader.
-          const [x,y,z] = roots[i]
-          const root = new THREE.Vector3(x-.00038,y,z*side)
+          const [x,y,z] = side<0 && this.face.folliclesR ? this.face.folliclesR[i] : roots[i]
+          const root = new THREE.Vector3(x-.00038,y,Math.abs(z)*side)
           const phase = Math.sin(i*4.39+side*.74)
           const fan = .056 + .034*Math.sin(i*2.09+.61*side)**2 + .011*(1-row)
           const rise = .013-.021*row+.005*phase

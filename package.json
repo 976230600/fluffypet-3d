@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "test": "node --test tests/motion.mjs",
+    "perf": "node tests/performance.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },

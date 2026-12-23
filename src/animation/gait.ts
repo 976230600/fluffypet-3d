@@ -2,12 +2,12 @@
 // the next paw takes the load. The final quarter is the swing phase.
 export const STANCE = .73
 export const TOE_OFF = .75
-export const PERIOD = 1.14
+export const PERIOD = 1.11
 const FORE_LAG = .25
 const TOE = .0143
 
 export const strideDistance = (legScale: number) =>
-  Math.min(.185, .1705 * Math.sqrt(legScale))
+  Math.min(.225, .202 * Math.sqrt(legScale))
 
 export function stridePhase(phase: number, leg: number) {
   const clock = phase + (leg % 2) * .5 - (leg < 2 ? FORE_LAG : 0)
@@ -43,8 +43,8 @@ export function sampleStride(phase: number, leg: number, legScale: number): [num
   // The planted point continues to drift backwards in body space.
   // Add a smooth world-space step with zero end velocity and acceleration.
   const reach = ease(q)
-  const pitch = -(front ? .566 : .34) * Math.sin(Math.PI * t) ** 2 * (1.51 - 1.1 * t)
-  const lift = (front ? .0206 : .0195) * Math.sqrt(legScale) * swingAmount(u) * (1.14 - .28 * q)
+  const pitch = -(front ? .547 : .39) * Math.sin(Math.PI * t) ** 2 * (1.51 - 1.1 * t)
+  const lift = (front ? .0285 : .0264) * Math.sqrt(legScale) * swingAmount(u) * (1.11 - .28 * q)
   const pivot = -TOE * Math.sin(pitch) + .012 * (Math.cos(pitch) - 1)
   return [planted + travel * reach, lift + pivot, pitch]
 }

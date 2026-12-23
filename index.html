@@ -5,9 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,viewport-fit=cover" />
   <meta name="theme-color" content="#e7c293" />
   <title>毛茸茸 3D · 互动宠物乐园</title>
+  <link rel="preload" href="/models/dango.glb" as="fetch" crossorigin>
   <link rel="icon" href="/paw.svg" />
 </head>
 <body>
+  <div id="boot" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <img src="/paw.svg" width="26" height="26" alt=""><span data-i18n="loading">正在梳毛…</span>
+  </div>
   <canvas id="stage" tabindex="0"></canvas>
   <div class="sun-vignette"></div>
   <div id="shutter-flash" aria-hidden="true"></div>

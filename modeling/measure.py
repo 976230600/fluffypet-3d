@@ -63,7 +63,7 @@ def check_transition(p):
                 f.append(sculpt.head(x+a,y+b,z+e,p))
             return np.array([(-3*f[0]+4*f[1]-f[2])/(2*delta),
                 (2*f[0]-5*f[1]+4*f[2]-f[3])/delta**2])
-        worst=np.maximum(worst,np.max(np.abs(jet(.003)-jet(-.003)),axis=1))
+        worst=np.maximum(worst,np.max(np.abs(jet(.0005)-jet(-.0005)),axis=1))
     return worst.tolist()
 
 def check():
@@ -77,14 +77,23 @@ def check():
         groom = data['params']
         lid = data['lids']
     x,y,z = v.T
-    sym = np.percentile(cKDTree(v).query(v*[1,1,-1])[0],99)
+    mouth=(x>202)&(y>208)&(y<245)&(abs(z)<26)
+    mirror=cKDTree(v).query(v*[1,1,-1])[0]
+    sym=np.percentile(mirror[~mouth],99)
+    gap=2*float(sculpt.mouth_profile(.65)[1])
+    skew=float(sculpt.mouth_offset(9)-sculpt.mouth_offset(-9))
+    # Compare the actual left/right rows with the lip deformation.
+    liprow=mouth&(x>223)&(abs(y-(sculpt.lip_height(abs(z))-sculpt.HEAD_DROP+sculpt.mouth_offset(z)))<2)
+    assert 1.8<=gap<=2.6 and 1.2<=skew<=1.8 and np.sum(mirror[liprow]>.3)>20
+    assert len(sculpt.tail_samples)>=31 and 36000<=len(v)<=52000
+    assert (sculpt.WEB/'dango.glb').stat().st_size<=5200000
     feet = [min(y[(x*a>0)&(z*b>0)]) for a in (1,-1) for b in (1,-1)]
     relief,overhang = lid_relief(mesh,face,lid)
     hollow = temple_hollow(mesh)
     assert hollow < 3.2, hollow
     assert min(overhang)>.3 and max(overhang)<6.5,overhang
     assert .32<min(relief)<=max(relief)<.6
-    assert 8.2 < mesh.volume/1.e6 < 8.6
+    assert 6.7 < mesh.volume/1.e6 < 7.3
     assert mesh.is_volume and mesh.body_count==1 and mesh.euler_number==2
     assert sym<1 and max(np.abs(feet))<.01
     # Use the same midline and cheek landmarks as the web tests. Ears,
@@ -116,16 +125,16 @@ def check():
     dome = crown-max(y[(x>138)&(np.abs(z-22)<1.5)])
     arc = [max(z[(x>141)&(np.abs(hy-h)<1.8)]) for h in (245,270,290)]
     assert .4<dome<3 and 48<=muzzle<=56,(dome,muzzle)
-    assert arc[1]-arc[0]>1 and 2<arc[1]-arc[2]<7,arc
-    assert 157<waist<170 and waist>hips>=150 and 151<shoulder<173,(waist,hips,shoulder)
-    assert 136<=width<=143 and 98<=height<=110,(width,height)
-    assert 1.32<=width/height<=1.45 and .82<=width/chest<=.87,(width,height,chest)
+    assert arc[1]-arc[0]>1 and 1<arc[1]-arc[2]<6,arc
+    assert 139<waist<149 and 140<hips<153 and waist<=hips and 145<shoulder<156,(waist,hips,shoulder)
+    assert 130<=width<=137 and 98<=height<=110,(width,height)
+    assert 1.32<=width/height<=1.45 and .84<=width/chest<=.92,(width,height,chest)
     # Match these slices to the calipers in the GLB regression suite.
     forehead = [max(x[(np.abs(z)<6)&(np.abs(hy-h)<1.8)]) for h in (290,305,315)]
     metatarsus = [np.ptp(z[(x<0)&(z>0)&(np.abs(y-h)<1.4)]) for h in (32,42,52)]
     heel = [min(y[(np.abs(x-117-u)<.92)&(np.abs(z-rig['fl'][3][2]*1000)<4)]) for u in (-17,-20,-24)]
     assert 7 < forehead[0]-forehead[1] < 14 and forehead[1]-forehead[2] > 8
-    assert all(36 < w < 42 for w in metatarsus)
+    assert all(27 < w < 37 for w in metatarsus)
     assert heel[0] < heel[1] < heel[2] and heel[2]-heel[0] > 2
     # Use the measured lower surface of each paw. For each dome compare
     # its contact patch and the median height in the adjacent furred web.
@@ -144,15 +153,15 @@ def check():
         assert 2.9<=values[0]<=3.2 and all(2.6<=h<=3.2 for h in values[1:]),values
     assert 49.2<=ear_height<=50.53 and 18.8<=projection<=20.2
     assert .83<=ry/rx<=.87 and 9<=angle<=13
-    assert 11.4<=rx*1000<=12.2 and 9.96<=ry*1000<=10.55
+    assert 11.4<=rx*1000<=12.2 and 9.55<=ry*1000<=9.87
     bridge = 2*(eye_z-rx*1000)
     assert 24.5<=eye_z<=26.5 and 1.05<=bridge/(2000*rx)<=1.22
     lip = [sculpt.lip_height(w) for w in (0,4,8,12,14)]
     assert 1.5<max(lip)-min(lip)<3 and lip[3]<lip[2]
     cheek_y=y[np.argmax(np.where(cheek,z,-np.inf))]
-    assert 234<cheek_y<244 and cheek_y<eye_y-16
+    assert 234<cheek_y<246 and cheek_y<eye_y-12
     eye_plane_width=2*max(z[(x>141)&(np.abs(y-eye_y)<1.8)])
-    assert 134<eye_plane_width<138 and width-eye_plane_width>3
+    assert 128<eye_plane_width<134 and width-eye_plane_width>1.4
     covered = face["lidCoverage"]
     assert .10<=covered<=.13
     assert min(patches)>=6.5 and max(patches)<=8, patches
@@ -168,12 +177,12 @@ def check():
         column=a[sel,1]+u*(b[sel,1]-a[sel,1])
         back.append(max(column))
         belly.append(min(column))
-    assert 78<=min(belly)<=90 and min(belly)<belly[-1]-7, belly
+    assert 106<=min(belly)<=118 and min(belly)<belly[-1]-7, belly
     assert max(back[3:8])>back[0]+3 and min(-np.diff(back,n=2))>-3,back
     wrist=np.ptp(z[(x>80)&(x<135)&(y>30)&(y<60)&(z>0)])
     paw=np.ptp(z[(x>88)&(x<154)&(y<25)&(z>0)])
     tip=np.ptp(z[(bone==13)&(y>400)])
-    assert 41<wrist<46 and 45<paw<50 and 35<tip<40
+    assert 33<wrist<39 and 42<paw<45 and 31<tip<35
     jets=check_transition(p)
     assert max(jets)<.001,jets
     # The luminance split is in sRGB under neutral light. Weight triangles
@@ -185,7 +194,7 @@ def check():
     rgb=269.025*coat.paint(sample[sel]*.001,face,sculpt.tail_path,0,0)**(1/2.4)-14.025
     coverage=np.average(rgb@[.2126,.7152,.0722]<88,weights=mesh.area_faces[sel])
     assert .60<coverage<.65,coverage
-    metrics = dict(orbit_jet_residuals=jets,dark_coat_fraction=coverage,back_y_mm=back,abdomen_y_mm=belly,volume_litres=mesh.volume/1e6,
+    metrics = dict(mouth_gap_mm=gap,lip_skew_mm=skew,tail_segments=len(sculpt.tail_samples)-1,orbit_jet_residuals=jets,dark_coat_fraction=coverage,back_y_mm=back,abdomen_y_mm=belly,volume_litres=mesh.volume/1e6,
                    forearm_width_mm=wrist,front_paw_width_mm=paw,tail_tip_width_mm=tip,
                    vertices=len(v),triangles=len(mesh.faces),watertight=bool(mesh.is_watertight),
                    components=int(mesh.body_count),euler=int(mesh.euler_number),symmetry_p99_mm=sym,

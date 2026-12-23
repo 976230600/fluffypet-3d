@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { pickingMesh } from '../pet/support'
 import type { BrushPoint, SleepStyle } from '../types'
 import { MAX_BRUSH_POINTS } from '../pet/furSystem'
 import type { GlbPetSurfaceData } from '../pet/glbCatLoader'
@@ -102,7 +103,7 @@ export class BellyRollController {
     }
 
     if (this.rising) {
-      this.age = Math.max(0, this.age - dt * (this.phase>.1 ? 1.32 : 1.06))
+      this.age = Math.max(0, this.age - dt * (1.02+.22*smoothstep(.06,.65,this.phase)))
       if (this.age <= 0) this.rising = false
     } else {
       this.age = Math.min(this.lead + 1.8, this.age + dt)
@@ -117,6 +118,9 @@ export interface ReactionState {
   roll: BellyRollController
   pawReflex: [number, number, number, number]
   earFlick: [number, number]
+  listen: {yaw:number,spread:number,pitch:number}[]
+  glance:number
+  attention:number
   tailSwish: number
   meowJaw: number
   blink: number
@@ -130,6 +134,8 @@ export class PetReactionSystem {
     roll: new BellyRollController(),
     pawReflex: [0, 0, 0, 0],
     earFlick: [0, 0],
+    listen:[{yaw:0,spread:0,pitch:0},{yaw:0,spread:0,pitch:0}],
+    glance:0,attention:0,
     tailSwish: 0,
     meowJaw: 0,
     blink: 0,
@@ -143,6 +149,46 @@ export class PetReactionSystem {
   private nextBlink = 2.4
   private blinkPhase = 0
   private earPulse = [0, 0]
+  private listenTimer=2.15
+  private listenAge=10
+  private listenSide=0
+  private listenKind=0
+  private listenAmount=0
+  private earVelocity=[0,0]
+  private earPosition=[0,0]
+  private listen(dt:number,sleep:boolean){
+    const s=this.state
+    this.listenTimer-=dt
+    if(this.listenTimer<=0){
+      this.listenTimer=2.15+Math.random()*3
+      this.listenSide=1-this.listenSide
+      this.listenKind=(this.listenKind+1)%5
+      this.listenAmount=.29+.16*Math.random()
+      this.listenAge=0
+    }
+    this.listenAge+=dt
+    const t=this.listenAge, curious=this.listenKind===0, twitch=this.listenKind===3
+    const focus=smoothstep(0,.17,t)*(1-smoothstep(.58,1.32,t))
+    const direction=this.listenSide?1:-1
+    const awake=sleep || s.roll.active ? 0:1
+    s.glance+=(awake*direction*focus-s.glance)*(1-Math.exp(-dt*16))
+    s.attention+=(s.glance-s.attention)*(1-Math.exp(-dt*3.5))
+    for(let i=0;i<2;i++){
+      const primary=i===this.listenSide, local=t-(primary?0:.13)
+      const envelope=smoothstep(0,twitch ? .05 : .17,local)*
+        (1-smoothstep(twitch ? .12 : .45,twitch ? .24 : 1.03,local))
+      const target=envelope*(sleep ? .48 : 1)*(curious ? -.48 : primary ? 1 : .093)
+      // Exact critically damped response, including slow frames.
+      const rate=twitch?21:14,decay=Math.exp(-dt*rate)
+      const delta=this.earPosition[i]-target, slope=this.earVelocity[i]+rate*delta
+      this.earPosition[i]=target+(delta+slope*dt)*decay
+      this.earVelocity[i]=(this.earVelocity[i]-rate*slope*dt)*decay
+      const ear=s.listen[i], a=this.earPosition[i]
+      ear.yaw=this.listenAmount*a
+      ear.spread=.165*a
+      ear.pitch=(twitch ? .21 : .107)*a
+    }
+  }
   private tailPulse = 0
   private lastStrokePos = new THREE.Vector3()
   private strokeDir = new THREE.Vector3()
@@ -258,6 +304,7 @@ export class PetReactionSystem {
     this.tailPulse = Math.max(0, this.tailPulse - dt)
     s.meowJaw = Math.max(0, s.meowJaw - dt * 2.4)
 
+    this.listen(dt,isLoaf)
     // Natural blinking & blissful happy squint when petted
     this.nextBlink -= dt
     if (this.nextBlink <= 0) {
@@ -287,9 +334,9 @@ export class PetReactionSystem {
 
 // Reuse the posed vertex buffer on pointer events. CPU skinning here mirrors the
 // undercoat shader, with the tiny pressure dent omitted so a stationary touch is stable.
-const posedBuffers = new WeakMap<GlbPetSurfaceData, Float32Array>()
+const posedBuffers = new WeakMap<object, Float32Array>()
 
-function posedPositions(surface: GlbPetSurfaceData, bones: THREE.Matrix4[]) {
+function posedPositions(surface: ReturnType<typeof pickingMesh>, bones: THREE.Matrix4[]) {
   const { positions, skinIndices, skinWeights } = surface
   let posed = posedBuffers.get(surface)
   if (!posed) {
@@ -334,8 +381,18 @@ export function pickPetBody(
   surface: GlbPetSurfaceData
 ): PetHitResult | null {
   const ray = rayWorld.clone().applyMatrix4(petWorldMatrix.clone().invert())
-  const posed = posedPositions(surface, boneMatrices)
-  const { positions, indices, skinIndices, skinWeights } = surface
+  const proxy=pickingMesh(surface)
+  const posed = posedPositions(proxy, boneMatrices)
+  const { positions, indices, skinIndices, skinWeights } = proxy
+  // Overlapping spheres around the skinned proxy vertices reject empty rays before triangle tests.
+  const radius2=.041**2
+  let near=false
+  for(let i=0;i<posed.length;i+=3){
+    const x=posed[i]-ray.origin.x,y=posed[i+1]-ray.origin.y,z=posed[i+2]-ray.origin.z
+    const t=x*ray.direction.x+y*ray.direction.y+z*ray.direction.z
+    if(t>0 && x*x+y*y+z*z-t*t<radius2){near=true;break}
+  }
+  if(!near)return null
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
   const hit = new THREE.Vector3(), localPoint = new THREE.Vector3(), bary = new THREE.Vector3()
   let nearest = Infinity

@@ -28,7 +28,8 @@ globalThis.fetch=(input,options)=>{
 }
 `
 const html=assets.find(f=>f.fileName==='index.html').source
-  .replace('./paw.svg','data:image/svg+xml;base64,'+icon)
+  .replace(/<link rel="preload"[^>]*>/g,'')
+  .replaceAll('./paw.svg','data:image/svg+xml;base64,'+icon)
   .replace(/<link rel="stylesheet"[^>]*>/,()=>'<style>'+css+'</style>')
   .replace(/<script type="module"[^>]*><\/script>/,()=>'<script type="module">'+preload+'\n'+script.code.replaceAll('</script','<\\/script')+'</script>')
 if(html.includes('./assets/')) throw Error('Unexpected external asset')

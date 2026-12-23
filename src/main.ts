@@ -126,11 +126,11 @@ class FluffyPetApp {
 
   constructor() {
     this.initProfiles()
+    // Start transfer before the synchronous room and WebGL setup.
+    void this.loadPet(this.presets[0], true).catch(()=>this.showLoadError())
     this.initRenderer()
     this.room = new CozySunRoom(this.scene)
     this.scene.add(this.petRoot)
-
-    void this.loadPet(this.presets[0], true)
 
     this.initUI()
     this.initPointerAndKeyboard()
@@ -166,16 +166,31 @@ class FluffyPetApp {
     this.camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.05, 30)
   }
 
+  private showLoadError(){
+    const box=$('boot')
+    box.textContent=this.i18n.lang==='zh'?'加载失败，点此重试':'Could not load. Tap to retry'
+    box.onclick=()=>location.reload()
+  }
+
   private async loadPet(profile: PetProfile, silent = false) {
     const seq = ++this.loadSeq
     const modelKey = profile.isCustom && profile.morph.earStyle === 'cat' ? 'dango' :
       getModelKeyForPreset(profile.presetPattern, profile.morph.earStyle)
+    const boot=$('boot')
+    const progress=(fraction:number)=>{
+      if(seq===this.loadSeq && !boot.hidden){
+        boot.style.setProperty('--progress',String(fraction))
+        boot.setAttribute('aria-valuenow',String(Math.round(fraction*100)))
+      }
+    }
+    progress(.04)
     const [surface, customCanvas] = await Promise.all([
-      loadGlbPetSurface(modelKey, profile.morph),
+      loadGlbPetSurface(modelKey, profile.morph, value=>progress(.08+.77*value)),
       profile.coatDataUrl ? loadCoatCanvasFromDataUrl(profile.coatDataUrl) : Promise.resolve(null)
     ])
     // Guard against rapid clicks in pet gallery
     if (seq !== this.loadSeq) return
+    progress(.90)
     this.activePet = profile
 
     if (this.customCoatTexture) {
@@ -216,6 +231,11 @@ class FluffyPetApp {
     this.syncLightingToFur()
     this.furSystem.setRetro(this.isRetro)
 
+    if(!boot.hidden)requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      progress(1)
+      boot.classList.add('ready')
+      window.setTimeout(()=>{boot.hidden=true},250)
+    }))
     // Update HUD pet title
     this.updatePetHeaderName()
     this.renderGalleryGrid()
@@ -253,7 +273,7 @@ class FluffyPetApp {
   private onResize() {
     const w = window.innerWidth
     const h = window.innerHeight
-    const dpr = this.isRetro ? Math.min(0.45, 320 / Math.max(w, 320)) : Math.min(2, window.devicePixelRatio || 1)
+    const dpr = this.isRetro ? Math.min(0.45, 320 / Math.max(w, 320)) : Math.min(matchMedia("(pointer: coarse)").matches || Math.min(w,h)<540 ? 1.5:1.75, window.devicePixelRatio || 1)
     this.renderer.setPixelRatio(dpr)
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
@@ -766,10 +786,12 @@ class FluffyPetApp {
       }
     })
 
+    let hoverAt=-Infinity
     c.addEventListener('pointermove', e => {
       const prev = this.pointers.get(e.pointerId)
       if (!prev) {
-        if (e.pointerType === 'mouse' && this.pointers.size === 0) {
+        if (e.pointerType === 'mouse' && this.pointers.size === 0 && e.timeStamp-hoverAt>=1000/15) {
+          hoverAt=e.timeStamp
           c.classList.toggle('pettable', !!this.pickPet(e.clientX, e.clientY))
         }
         return
@@ -964,7 +986,7 @@ class FluffyPetApp {
     // damped solution eases into a new pose without kicking the tail on frame one.
     const onBack = this.activePet.morph.sleepStyle === 'supine'
     const returning = this.reactions.state.roll.stepBackSleep(dt, onBack && this.activePose==='sleep', this.poseWeights[1])
-    const rate = 8
+    const rate = 4.95
     const decay = Math.exp(-rate * dt)
     for (let i = 0; i < 4; i++) {
       const goal = returning && onBack ? Number(i===1) : this.targetWeights[i]
@@ -1036,6 +1058,7 @@ class FluffyPetApp {
       petIntensity: this.petIntensity,
       lookX: this.lookSmooth.x,
       lookY: this.lookSmooth.y,
+      transition:this.poseVelocity[1]+.32*this.poseVelocity[0],
       reaction: this.reactions.state,
       dance: danceSample,
       morph: this.activePet.morph
@@ -1052,7 +1075,8 @@ class FluffyPetApp {
       this.reactions.brushTrail,
       Math.max(this.reactions.state.blink,asleep),
       this.reactions.state.happySquint,
-      danceSample?.blend ?? 0
+      danceSample?.blend ?? 0,
+      this.reactions.state.glance*(1-this.poseWeights[2])
     )
     this.faceDetails.update(this.skeleton.matrices)
 
@@ -1123,13 +1147,13 @@ class FluffyPetApp {
     // 9. Adaptive Fur LOD to keep silky smooth FPS on any GPU
     if (!this.isRetro && !touching && this.petIntensity < 0.05 && this.elapsed > 1.5 && !document.hidden) {
       this.frameAccum += dt
-      if (++this.frameSamples >= 40) {
+      if (++this.frameSamples >= 16) {
         const avgMs = (this.frameAccum / this.frameSamples) * 1000
         const cur = this.furSystem.getStrandCount()
-        if (avgMs > 30 && cur > MIN_STRANDS) {
-          this.furSystem.setStrandCount(Math.max(MIN_STRANDS, cur * 0.82))
-        } else if (avgMs < 18 && cur < DEFAULT_STRANDS) {
-          this.furSystem.setStrandCount(Math.min(DEFAULT_STRANDS, cur + 10000))
+        if (avgMs > 20 && cur > MIN_STRANDS) {
+          this.furSystem.setStrandCount(Math.max(MIN_STRANDS, cur * .81))
+        } else if (avgMs < 17 && cur < Math.min(DEFAULT_STRANDS, this.furSystem.strandLimit)) {
+          this.furSystem.setStrandCount(Math.min(DEFAULT_STRANDS, cur + 4500))
         }
         this.frameSamples = 0
         this.frameAccum = 0

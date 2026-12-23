@@ -104,8 +104,8 @@ export class PetWalker {
         const diff = wrapAngle(atan2(-dz, dx) - this.heading)
         // Limit curvature as well as angular velocity. Turn across a
         // broad arc, easing into the selected point for the last step.
-        const alignment = .83 + .17 * max(0, cos(diff))
-        const braking = min(1, dist / .146)
+        const alignment = .79 + .21 * max(0, cos(diff))
+        const braking = min(1, dist / .173)
         targetSpeed = stride / PERIOD * walkWeight * alignment * braking
         const steering = max(-1, min(1, diff / .49))
         targetTurn = steering * min(1, targetSpeed / .132)
@@ -125,8 +125,8 @@ export class PetWalker {
     }
 
     this.turnRate += (targetTurn - this.turnRate) * (1 - Math.exp(-5.2 * dt))
-    if (active) this.heading = wrapAngle(this.heading + .605 * this.turnRate * dt)
-    this.speed += (targetSpeed - this.speed) * (1 - Math.exp(-(active ? 6.0 : 10) * dt))
+    if (active) this.heading = wrapAngle(this.heading + .58 * this.turnRate * dt)
+    this.speed += (targetSpeed - this.speed) * (1 - Math.exp(-(active ? 4.8 : 7.2) * dt))
     if (this.speed < 0.0005) this.speed = 0
     // Integrate around the midpoint of a turn, even across the +/- PI seam.
     const heading = startHeading + 0.5 * wrapAngle(this.heading - startHeading)

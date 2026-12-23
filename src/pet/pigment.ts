@@ -5,7 +5,7 @@ uniform float uChestnut;
 uniform float uDango;
 varying float vLiner;
 varying float vPalpebra;
-uniform vec3 uFollicles[16];
+uniform vec3 uFollicles[16],uFolliclesR[16];
 uniform float uNoseY;
 
 // Both the ribbons and undercoat receive warm bounce below the whisker pads.
@@ -38,7 +38,7 @@ vec3 dangoMuzzle(vec3 col, vec3 bind, vec3 leather) {
   if(p.x<204. || y>10. || y< -29. || w>28.) return col;
   float front=smoothstep(205.,217.,p.x);
   // Keep this rest curve registered to lip_height in the sculpt.
-  float lip=y+13.9+1.7*(1.-exp(-w*w/18.))+.66*smoothstep(4.,16.,w);
+  float lip=y+13.9+1.7*(1.-exp(-w*w/18.))+.66*smoothstep(4.,16.,w)-.78*tanh(p.z/4.6)*(1.-smoothstep(13.,24.,w));
   float tail=1.-smoothstep(9.,17.,w);
   float seam=exp(-1.81*w*w)*smoothstep(-14.4,-13.4,y)*(1.-smoothstep(-5.,-3.,y));
   float mouth=exp(-1.78*lip*lip)*tail;
@@ -48,9 +48,14 @@ vec3 dangoMuzzle(vec3 col, vec3 bind, vec3 leather) {
   col*=1.-.22*chin;
   col*=1.-front*(.22*cleft+.25*roll);
   col=mix(col,vec3(.062,.039,.033),front*max(.88*seam,.57*mouth));
+  float halfGap=1.125*(1.-smoothstep(1.,13.,abs(p.z-.65)));
+  float gap=(1.-smoothstep(halfGap-.18,halfGap+.22,abs(lip)))*smoothstep(.01,.24,halfGap);
+  float rose=exp(-20.*(lip+.72*halfGap)*(lip+.72*halfGap));
+  col=mix(col,mix(vec3(.015,.008,.009),vec3(.21,.053,.052),rose*.54),gap*front*.91);
   float pores=0.;
   for(int i=0;i<16;i++){
-    vec2 d=vec2(w,p.y)-uFollicles[i].zy*1000.;
+    vec3 root=p.z>0.?uFollicles[i]:uFolliclesR[i];
+    vec2 d=vec2(w,p.y)-vec2(abs(root.z),root.y)*1000.;
     d.y-=.23*d.x;
     pores=max(pores,(.88+.12*cos(5.*float(i)))*exp(-dot(d*d,vec2(.83,1.44))));
   }

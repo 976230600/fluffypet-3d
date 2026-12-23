@@ -6,13 +6,13 @@ from orbits import APEX, R, IRIS, CHAMBER, YAW, socket, lid_target, eye_layers
 def anchors(p):
     mm = lambda *xyz: [v*.001 for v in xyz]
     f,h = p['legZ'],p['thighZ']
-    fore = lambda s: [mm(107,162,s*f),mm(88,106,s*f),mm(109,28,s*f),mm(117,12,s*f)]
-    rear = lambda s: [mm(-104,165,s*h),mm(-75,105,s*h),mm(-131,63,s*h),mm(-103,12,s*h)]
-    rig = dict(pelvis=mm(-104,171,0),spine=mm(1.5,168.5,0),chest=mm(107,166,0),
-        neck=mm(138,211,0),head=mm(169,278-HEAD_DROP,0),jaw=mm(211.3,244-HEAD_DROP,0),
+    fore = lambda s: [mm(107,182,s*f),mm(88,120,s*f),mm(109,28,s*f),mm(117,12,s*f)]
+    rear = lambda s: [mm(-104,183,s*h),mm(-75,120,s*h),mm(-131,72,s*h),mm(-103,12,s*h)]
+    rig = dict(pelvis=mm(-104,189,0),spine=mm(1.5,186.5,0),chest=mm(107,184,0),
+        neck=mm(138,220,0),head=mm(169,278-HEAD_DROP,0),jaw=mm(211.3,244-HEAD_DROP,0),
         earL=mm(EAR_X,EAR_Y-HEAD_DROP,p['earGap']),earR=mm(EAR_X,EAR_Y-HEAD_DROP,-p['earGap']),
         tail=(tail_path*.001).tolist(),fl=fore(1),fr=fore(-1),hl=rear(1),hr=rear(-1),
-        legScale=1.095,chonk=1.,bellyY=.080,modelKey='dango')
+        legScale=1.095,chonk=1.,bellyY=.108,modelKey='dango')
     from scipy.optimize import brentq
     apex=APEX
     eye = lambda side: mm(apex,p['eyeY']-HEAD_DROP,side*p['eyeSep'])
@@ -67,43 +67,50 @@ def paint(m,p):
     w[:,3]=neck*(1-skull)
     ear=smooth(291,321,hy)*smooth(11,29,az)*(1-smooth(173,196,x))*skull
     w[:,4]=skull-ear
-    w[:,5]=smooth(184,209,x)*(1-smooth(237,249,hy))*(1-smooth(17,31,az))*w[:,4]
+    w[:,5]=smooth(184,209,x)*(1-smooth(241,248,hy))*(1-smooth(17,31,az))*w[:,4]
     w[:,4]-=w[:,5]
     w[:,6]=ear*(z>0)
     w[:,7]=ear*(z<0)
-    leg=smooth(-24,28,trunkD-legD)*(1-smooth(115,173,y))
+    # A moving cap over the outside of the scapula and hindquarter.
+    # Preserve medial belly support and fade before the sacrum.
+    lateral=smooth(21,53,az)
+    thigh=smooth(-166,-116,x)*(1-smooth(-80,-28,x))
+    scapula=smooth(42,94,x)*(1-smooth(117,164,x))
+    cap=lateral*(.84*thigh+.56*scapula)*(1-smooth(145,223,y))
+    leg=smooth(-25,22,trunkD-legD)*(1-smooth(135,204,y))
+    leg=leg+(1-leg)*cap
     leg=np.maximum(leg,1-smooth(51,79,y))
     # Keep the axillary fold on the ribcage. Bone influence spreads
     # across the upper arm without dragging the medial belly into the elbow.
     shoulder=smooth(10,34,az)*smooth(38,89,x)
     leg*=1.-smooth(62,95,y)*smooth(0,48,x)*(1.-shoulder)
-    leg*=smooth(22,60,np.abs(x))
+    leg*=smooth(20,63,np.abs(x))
+    # Blend the scapular sheet through the rib surface. Do not carry the
+    # thin medial axilla along with the rotating elbow during deep flexion.
+    socket=smooth(87,157,y)*smooth(0,62,x)
+    shoulderLayer=scapula*smooth(3,48,az)*(1-smooth(120,222,y))
+    leg+=(.72*shoulderLayer-leg)*socket
     w*=1-leg[:,None]
     for front,s,k in [(True,1,14),(True,-1,17),(False,1,20),(False,-1,23)]:
         influence=leg*((x>0)==front)*(z*s>=0 if s==1 else z<0)
-        upper=smooth(69,123,y) if front else smooth(78,125,y)
+        upper=smooth(85,133,y) if front else smooth(88,136,y)
         shoe=1-smooth(18,36 if front else 34,y)
-        heel=0 if front else 1-smooth(47,82,y)
+        heel=0 if front else 1-smooth(56,91,y)
         w[:,k]=upper*influence
         w[:,k+1]=(1-upper)*(1-shoe)*(1-heel)*influence
         w[:,k+2]=shoe*influence
         if not front: w[:,26 if s==1 else 27]=heel*(1-shoe)*influence
 
-    ds=np.full(len(x),1e6)
-    segment=np.zeros(len(x))
-    for i,(a,b) in enumerate(zip(tail_path,tail_path[1:])):
-        v=b-a
-        u=np.clip(np.sum((P-a)*v,axis=1)/np.dot(v,v),0,1)
-        r=np.linalg.norm(P-a-u[:,None]*v,axis=1)
-        segment=np.where(r<ds,i+u,segment)
-        ds=np.minimum(ds,r)
+    _,segment=tail_coordinate(x,y)
     weight=smooth(-17.,23.,trunkD-tailD)*smooth(.02,.92,segment)
     w*=1-weight[:,None]
-    # Overlap adjacent links across each joint. Keep the sacral end
-    # on the pelvis until the base cylinder emerges from the haunch.
-    phase=np.clip(segment-.56,0,5)
-    for i in range(6):
-        w[:,8+i]=weight*np.maximum(0,1-np.abs(phase-i))
+    # Cubic B-spline basis, folding missing endpoint taps into the end
+    # link. This maintains partition of unity at the tip and sacrum.
+    phase=segment-.5
+    for i in range(-2,8):
+        t=np.abs(phase-i)
+        kernel=(np.maximum(2-t,0)**3-4*np.maximum(1-t,0)**3)/6
+        w[:,8+min(5,max(i,0))]+=weight*kernel
     i,j=m.edges.T
     adj=coo_matrix((np.ones(len(i)),(i,j)),shape=(len(x),len(x))).tocsr()
     den=np.array(adj.sum(axis=1))
@@ -112,6 +119,8 @@ def paint(m,p):
     # a high-resolution cheek meets the sparser shoulder.
     blur=.52*(1-smooth(120,177,y)*smooth(42,90,x))[:,None]
     for _ in range(4): w=(1-blur)*w+blur*(adj@w)/den
+    spread=(.55*smooth(62,103,y)*(1-smooth(165,222,y))*smooth(23,74,x)+.48*weight)[:,None]
+    for _ in range(7): w+=spread*((adj@w)/den-w)
     ind=np.argsort(-w,axis=1)[:,:4]
     val=np.take_along_axis(w,ind,axis=1)
     val/=val.sum(axis=1,keepdims=True)
@@ -128,7 +137,7 @@ def groom(m,p,tailW,seg,skull,ear):
     eyeD=np.hypot(eyeU,eyeV)
     eye=(1-smooth(.82,1.15,eyeD))*smooth(190,205,x)
     nose=(1-smooth(.83,1.25,np.hypot(z/9,(y-p['noseY'])/5.7)))*smooth(222,229,x)
-    lip=(1-smooth(.26,2.4,np.abs(y-lip_height(az))))*(1-smooth(7.,15.5,az))*smooth(208,220,x)
+    lip=(1-smooth(.89,2.6,np.abs(y-lip_height(az)-mouth_offset(z))))*(1-smooth(7.,15.5,az))*smooth(208,220,x)
     bare=np.maximum(nose,lip)
     foot=1-smooth(14,42,height)
     chest=np.exp(-((x-135)/45)**2-((y-173)/61)**2)
@@ -202,7 +211,7 @@ def groom(m,p,tailW,seg,skull,ear):
     return np.column_stack([length,nose,compress,eye-tuft]),flow
 
 
-def write_glb(points,tri,normals,uv,ind,val,params,grain,lids,blink,smile,rig,face):
+def write_glb(points,tri,normals,uv,ind,val,params,grain,lids,rig,face):
     # glTF indexes a position/normal/UV tuple. Store the welded index
     # explicitly so contact queries retain the closed geometric topology.
     data=bytearray()
@@ -216,11 +225,12 @@ def write_glb(points,tri,normals,uv,ind,val,params,grain,lids,blink,smile,rig,fa
         data.extend(raw)
         data.extend(bytes(-len(data)%4))
         return len(doc['bufferViews'])-1
-    def acc(raw,index=False,pos=False):
+    def acc(raw,index=False,pos=False,norm=False):
         raw=np.ascontiguousarray(raw)
         typ='SCALAR' if raw.ndim==1 else 'VEC'+str(raw.shape[1])
         item=dict(bufferView=view(raw.tobytes(),34963 if index else 34962),
-                  componentType={'f':5126,'H':5123,'B':5121,'I':5125}[raw.dtype.char],count=len(raw),type=typ)
+                  componentType={'f':5126,'H':5123,'B':5121,'I':5125,'h':5122}[raw.dtype.char],count=len(raw),type=typ)
+        if norm:item["normalized"]=True
         if pos:item.update(min=raw.min(axis=0).tolist(),max=raw.max(axis=0).tolist())
         doc['accessors'].append(item)
         return len(doc['accessors'])-1
@@ -237,20 +247,35 @@ def write_glb(points,tri,normals,uv,ind,val,params,grain,lids,blink,smile,rig,fa
     pairs=np.column_stack([tri.ravel(),uv.reshape(-1,2)])
     _,first,rev=np.unique(pairs,axis=0,return_index=True,return_inverse=True)
     welded=tri.ravel()[first]
-    attrs=dict(POSITION=points,NORMAL=normals,_BONES=ind.astype('B'),_WEIGHTS=val,
-               _GROOM=grain,_MASKS=params,_LID=lids)
-    attr={k:acc(np.asarray(a[welded],'f'),pos=k=='POSITION') for k,a in attrs.items()}
-    attr['TEXCOORD_0']=acc(uv.reshape(-1,2)[first].astype('f'))
-    attr['_WELD']=acc(welded.astype('f'))
-    targets=[dict(POSITION=acc(target[welded].astype('f'),pos=True)) for target in [blink,smile]]
-    prim=dict(attributes=attr,indices=acc(rev.astype('I').ravel(),True),material=0,targets=targets)
-    doc['meshes'].append(dict(name='Body',primitives=[prim],weights=[0.,0.],
-                        extras=dict(rig=rig,face=face,targetNames=['Blink','Smile'])))
+    assert len(points)<65535 and len(welded)<65535,(len(points),len(welded))
+    def sn(x):return np.rint(np.clip(x,-1,1)*32767).astype('h')
+    # Align three-component vectors to a four-byte stride.
+    def vector(x):
+        packed=np.pad(sn(x),((0,0),(0,1)))
+        j=acc(packed,norm=True)
+        doc['accessors'][j]['type']='VEC3'
+        doc['bufferViews'][doc['accessors'][j]['bufferView']]['byteStride']=8
+        return j
+    doc['extensionsUsed'].append('KHR_mesh_quantization')
+    q=np.rint(val*65535).astype(int)
+    q[:,0]+=65535-q.sum(axis=1)
+    # Octahedral packing retains both hemispheres at 16 bits per axis.
+    unit=grain[welded]
+    octa=unit/np.maximum(1e-9,np.abs(unit).sum(axis=1,keepdims=True))
+    uvdir=np.where(octa[:,2:3]<0,(1-np.abs(octa[:,1::-1]))*np.where(octa[:,:2]<0,-1,1),octa[:,:2])
+    attr=dict(POSITION=acc(points[welded],pos=True), NORMAL=vector(normals[welded]),
+              _BONES=acc(ind[welded].astype('B')), _WEIGHTS=acc(q[welded].astype('H'),norm=True),
+              _GROOM=acc(sn(uvdir),norm=True),_MASKS=acc(sn(params[welded]/[2,1,1,1]),norm=True),
+              _LID=acc(sn(lids[welded]/[.016,.016,1,2]),norm=True),
+              TEXCOORD_0=acc(np.rint(uv.reshape(-1,2)[first]*65535).astype('H'),norm=True),
+              _WELD=acc(welded.astype('H')))
+    prim=dict(attributes=attr,indices=acc(rev.astype('H').ravel(),True),material=0)
+    doc['meshes'].append(dict(name='Body',primitives=[prim],extras=dict(rig=rig,face=face,compact=1)))
     doc['nodes'].append(dict(mesh=0,name='Body'))
     for side,name in [(1,'EyeL'),(-1,'EyeR')]:
         layers=[]
-        for i,(v,t,n) in enumerate(eye_layers(face,side)):
-            attrs=dict(POSITION=acc(v,pos=True),NORMAL=acc(n))
+        for i,(v,t,n) in enumerate(eye_layers(face,side,web=True)):
+            attrs=dict(POSITION=acc(v,pos=True),NORMAL=vector(n))
             if not i:
                 from orbits import basis
                 local=(v-face['eyeL' if side==1 else 'eyeR'])@basis(side).T*1000
@@ -258,7 +283,7 @@ def write_glb(points,tri,normals,uv,ind,val,params,grain,lids,blink,smile,rig,fa
                 colors=np.tile([.28,.32,.14],(len(v),1))
                 colors[(local[:,0]/6.95)**2+(local[:,1]/7.95)**2<1]=[.006,.009,.006]
                 colors[r>10.8]=[.028,.033,.018]
-                attrs['COLOR_0']=acc(colors.astype('f'))
+                attrs['COLOR_0']=acc(np.rint(np.c_[colors,np.ones(len(colors))]*255).astype('B'),norm=True)
             layers.append(dict(attributes=attrs,indices=acc(t.ravel(),True),material=1+i))
         doc['nodes'].append(dict(name=name,mesh=len(doc['meshes'])))
         doc['meshes'].append(dict(name=name,primitives=layers))
@@ -281,7 +306,7 @@ def build():
         data=np.load(WORK/'sculpt.npz')
         base=trimesh.Trimesh(data['v'],data['t'],process=False)
     else:
-        base=mesh(p,1.22,107000)
+        base=mesh(p,1.22,29400)
         np.savez(WORK/'sculpt.npz',v=base.vertices,t=base.faces)
     rig,face=anchors(p)
     m,lids=socket(base,face,p)
@@ -296,6 +321,25 @@ def build():
         v[select,0]-=np.clip(fn(x)/np.maximum(.45,slope),-.34,.34)*smooth(.24,.74,slope)
     v[:,1]+=1.72*smooth(279,301,v[:,1])*np.exp(-(v[:,2]/22)**2-((v[:,0]-162)/37)**2)
     assert m.is_volume and m.euler_number==2 and m.body_count==1
+    symmetric=np.asarray(m.vertices*.001,dtype='f')
+    sculpt_lips(v)
+    # Intersect each asymmetric whisker root with the final triangulation.
+    def roots(sign):
+        out=[]
+        a,b,c=v[m.faces].transpose(1,0,2)
+        q,t=b-a,c-a
+        det=q[:,1]*t[:,2]-q[:,2]*t[:,1]
+        for _,y,z in face['follicles']:
+            j,z0=1000*y,1000*z*sign
+            j+=mouth_offset(z0)*(1-smooth(4,12,abs(j-lip_height(abs(z0))+HEAD_DROP)))
+            dy,dz=j-a[:,1],z0-a[:,2]
+            f=(dy*t[:,2]-dz*t[:,1])/np.where(det!=0,det,1)
+            g=(dz*q[:,1]-dy*q[:,2])/np.where(det!=0,det,1)
+            take=(f>=0)&(g>=0)&(f+g<=1)&(det!=0)
+            out.append([max((a[:,0]+q[:,0]*f+t[:,0]*g)[take])*.001,j*.001,z0*.001])
+        return out
+    face['folliclesR']=roots(-1)
+    face['follicles']=roots(1)
     xyz=np.asarray(m.vertices*.001,dtype='f')
     tri=np.asarray(m.faces,dtype='I')
     print(m, m.bounds, 'euler',m.euler_number,flush=True)
@@ -334,7 +378,7 @@ def build():
         assert np.array_equal(old['t'],tri)
         uv=old['uv']
     else:
-        uv=atlas.unwrap(xyz,tri)
+        uv=atlas.unwrap(symmetric,tri)
         np.savez(WORK/'atlas.npz',v=xyz,t=tri,uv=uv)
     uv=atlas.portrait_chart(xyz,tri,lids,uv)
     layers={}
@@ -346,7 +390,7 @@ def build():
              rig=json.dumps(rig),face=json.dumps(face),grain=grain,params=params,uv=uv,
              lids=lids,blink=blink,smile=smile,**layers)
     if not flags.reuse_bake: atlas.bake(xyz,tri,uv,face,tail_path,regions[0],regions[1],lids,grain)
-    write_glb(xyz,tri,m.vertex_normals,uv,ind,val,params,grain,lids,blink,smile,rig,face)
+    write_glb(xyz,tri,m.vertex_normals,uv,ind,val,params,grain,lids,rig,face)
     print('Baked',len(tri),'triangles',flush=True)
 
 if __name__=='__main__':

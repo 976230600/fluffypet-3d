@@ -201,6 +201,9 @@ def paint_face(mesh, p, rig, face):
     w=w*.875
     dy=dy*.868
     lip=dy+13.9+1.7*(1-np.exp(-w*w/18))+.66*smooth(4.,16.,w)
+    lip-=.78*np.tanh(1000*z/4.6)*(1-smooth(13.,24.,w))
+    half=1.125*(1-smooth(1.,13.,np.abs(1000*z-.65)))
+    aperture=(1-smooth(half-.18,half+.22,np.abs(lip)))*smooth(.01,.24,half)
     tail=1-smooth(9.,17.,w)
     seam=np.exp(-1.81*w*w)*smooth(-14.4,-13.4,dy)*(1-smooth(-5,-3,dy))
     lips=np.exp(-1.78*lip*lip)*tail
@@ -214,7 +217,8 @@ def paint_face(mesh, p, rig, face):
     # Keep the exponentially small tails of the muzzle mask off the
     # forehead, including when Blender converts packed float pixels.
     mouth *= 1-smooth(8.,11.,dy)
-    alpha=mouth
+    muzzle=blend(muzzle,blend(np.array([.015,.008,.009]),np.array([.21,.053,.052]),.68*np.exp(-20*(lip+.72*half)**2)),aperture)
+    alpha=np.maximum(mouth,aperture)
     alpha[alpha<1.e-6]=0.
     pixels = np.concatenate([muzzle,alpha[...,None]],axis=-1)
     image = bpy.data.images.new('Ruirui | Muzzle paint', size, size, alpha=True, float_buffer=True)
@@ -594,10 +598,10 @@ def whiskers(collection, rig, face):
     curves.materials.append(mat)
     hairs = create_object(collection, 'Ruirui | Whiskers', curves)
     for side in (1,-1):
-        for i, (x,y,z) in enumerate(face['follicles']):
+        for i, (x,y,z) in enumerate(face['follicles' if side==1 else 'folliclesR']):
             u=i/(len(face['follicles'])-1)
             phase=np.sin(i*4.39+side*.74)
-            root=np.array([x-.00038,y,z*side])
+            root=np.array([x-.00038,y,z])
             length=.056+.034*np.sin(i*2.09+.61*side)**2+.011*(1-u)
             guide=root+[.015+.003*phase,.013-.021*u+.005*phase,side*length*.46]
             tip=root+[-.008-.012*u+.007*phase,.009-.038*u+.008*phase,side*length]
@@ -887,7 +891,7 @@ def build(points, tri, joints, weights, rig, face, grain, params):
 骨骼按身体、脸、前腿、后腿、尾巴分组。每根骨骼的 web_index 对应网页骨骼编号。
 全选骨骼后按 Alt+R、Alt+G 和 Alt+S 还原姿态。
 
-毛色、法线、粗糙度使用打包的 2K 贴图。眼球位于 EyeL、EyeR，两组都包含虹膜与角膜。调节主体形态键 Blink、Smile 控制闭眼。
+毛色使用内嵌 2K 贴图，法线与粗糙度使用内嵌 1K 贴图。眼球位于 EyeL、EyeR，两组都包含虹膜与角膜。调节主体形态键 Blink、Smile 控制闭眼。
 绒毛使用 Ruirui | Groom 几何节点。视口预览默认关闭，渲染时可见，修改器中可调毛发密度。
 四只脚底使用与主网格连为一体的立体肉垫，Paw leather 属性控制皮革材质。\n胡须与眉须绑定在头骨，内耳绒毛曲线分别跟随两侧耳骨。
 Portrait studio 在编辑时隐藏。按 F12 可渲染柔光棚拍，灯光与相机均可调整。

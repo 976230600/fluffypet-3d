@@ -28,6 +28,7 @@ export interface FaceLandmarks {
   eyeShapeL: Vec3
   eyeShapeR: Vec3
   follicles?: Vec3[]
+  folliclesR?: Vec3[]
   noseSize?: [number, number]
   earYaw?: number
   whiskerL: Vec3
@@ -92,7 +93,7 @@ function smoothstep(a: number, b: number, x: number): number {
   return t * t * (3 - 2 * t)
 }
 
-function fetchRawGlb(modelKey: GlbModelKey): Promise<CachedRawGlb> {
+function fetchRawGlb(modelKey: GlbModelKey, progress?: (ratio:number)=>void): Promise<CachedRawGlb> {
   const existing = glbCache.get(modelKey)
   if (existing) return existing
 
@@ -178,7 +179,7 @@ function fetchRawGlb(modelKey: GlbModelKey): Promise<CachedRawGlb> {
           roughnessTex
         })
       },
-      undefined,
+      e => { if(e.total) progress?.(e.loaded/e.total) },
       err => {
         glbCache.delete(modelKey)
         reject(err)
@@ -217,9 +218,10 @@ export function getModelKeyForPreset(pattern?: string, earStyle?: string): GlbMo
 
 export async function loadGlbPetSurface(
   modelKey: GlbModelKey,
-  morph: PetMorphology
+  morph: PetMorphology,
+  progress?: (ratio:number)=>void
 ): Promise<GlbPetSurfaceData> {
-  return bindGlbPetSurface(modelKey, morph, await fetchRawGlb(modelKey))
+  return bindGlbPetSurface(modelKey, morph, await fetchRawGlb(modelKey,progress))
 }
 
 /** Bind the original mesh in metres, with +X pointing toward the nose. */
@@ -1006,15 +1008,50 @@ function bindDango(source: THREE.BufferGeometry,morph:PetMorphology,raw:CachedRa
   const geometry=new THREE.BufferGeometry()
   // UV seams need distinct texture coordinates. The CPU skeleton and
   // picking use the original welded index, shared even at the eyelids.
+  // getComponent decodes normalized and interleaved attributes. Older
+  // assets already use float vectors in physical units.
+  function decode(name:string,size:number){
+    const a=source.getAttribute(name)
+    if(!a.normalized && a instanceof THREE.BufferAttribute && a.array instanceof Float32Array)return a.array.slice()
+    const data=new Float32Array(a.count*size)
+    if(name==='_groom' && a.itemSize===2){
+      for(let i=0;i<a.count;i++){
+        const x=a.getX(i),y=a.getY(i),z=1-Math.abs(x)-Math.abs(y)
+        const u=z<0 ? (1-Math.abs(y))*(x<0?-1:1) : x
+        const v=z<0 ? (1-Math.abs(x))*(y<0?-1:1) : y
+        const scale=1/Math.hypot(u,v,z)
+        data[3*i]=u*scale;data[3*i+1]=v*scale;data[3*i+2]=z*scale
+      }
+    }else for(let i=0;i<a.count;i++) for(let k=0;k<size;k++){
+      let value=a.getComponent(i,k)
+      if(source.userData.compact){
+        if(name==='_masks' && !k)value*=2
+        if(name==='_lid'){
+          value*=k<2?.016:k===3?2:1
+          if(k===3 && Math.abs(Math.abs(value)-1)<.0001)value=Math.sign(value)
+        }
+      }
+      data[i*size+k]=value
+    }
+    if(name==='_groom'){
+      const normals=geometry.getAttribute('normal')
+      for(let j=0;j<data.length;j+=3){
+        const x=normals.array[j],y=normals.array[j+1],z=normals.array[j+2]
+        const dot=x*data[j]+y*data[j+1]+z*data[j+2]
+        data[j]-=x*dot;data[j+1]-=y*dot;data[j+2]-=z*dot
+      }
+    }
+    return data
+  }
   function bind(name:string,attribute:string,size:number,src?:Float32Array) {
-    const data=src ?? new Float32Array(source.getAttribute(name).array)
+    const data=src ?? decode(name,size)
     const packed=new Float32Array(count*size)
     for(let i=0;i<weld.length;i++)for(let c=0;c<size;c++)packed[weld[i]*size+c]=data[i*size+c]
     geometry.setAttribute(attribute,new THREE.BufferAttribute(data,size))
     return packed
   }
   const p=source.getAttribute('position').array
-  const masks=new Float32Array(source.getAttribute('_masks').array)
+  const masks=decode('_masks',4)
   const photo=new Float32Array(weld.length*2)
   for(let i=0;i<weld.length;i++){
     const x=p[3*i],y=p[3*i+1],z=p[3*i+2]
@@ -1030,9 +1067,9 @@ function bindDango(source: THREE.BufferGeometry,morph:PetMorphology,raw:CachedRa
   const furFlows=bind('_groom','aFurFlow',3),furParams=bind('_masks','aFurParam',4,masks)
   const lids=bind('_lid','aLid',4)
   const uvs=bind('uv','uv',2),anatUvs=bind('','aAnatUv',2,photo)
-  const split=new Uint32Array(source.index!.array)
+  const split=source.index!.array
   const indices=new Uint32Array(split.length),cornerUV=new Float32Array(2*split.length)
-  const chart=source.getAttribute('uv').array
+  const chart=geometry.getAttribute('uv').array
   for(let i=0;i<split.length;i++){
     const j=split[i]
     indices[i]=weld[j]

@@ -15,13 +15,13 @@ def basis(side):
 def sag(u,v):
     return np.sqrt(np.maximum(.01,R*R-u*u-v*v))-R
 
-def eye_layers(face,side):
+def eye_layers(face,side,web=False):
     # The sclera continues behind the recessed iris. The clear cap has
     # a separate surface so its highlights can cross the aperture.
     pole=np.array(face['eyeL' if side==1 else 'eyeR'])*1000
     axes=basis(side)
     def lathe(r,d,close):
-        theta=np.linspace(0,2*np.pi,128,endpoint=False)
+        theta=np.linspace(0,2*np.pi,80 if web else 128,endpoint=False)
         u=np.outer(r,np.cos(theta))
         v=np.outer(r,np.sin(theta))
         verts=np.stack([u,v,np.broadcast_to(d[:,None],u.shape)],axis=2).reshape(-1,3)
@@ -42,10 +42,10 @@ def eye_layers(face,side):
     # Bowl depth increases toward its centre; a rounded limbus seals
     # it into the globe, whose posterior hemisphere is opaque.
     small=R-.43
-    r=np.linspace(.18,IRIS,44)
-    angle=np.linspace(np.arcsin((IRIS+.24)/small),np.pi-.022,64)
+    r=np.linspace(.18,IRIS,16 if web else 44)
+    angle=np.linspace(np.arcsin((IRIS+.24)/small),np.pi-.022,22 if web else 64)
     inner=lathe(np.r_[r,small*np.sin(angle)], np.r_[-CHAMBER+.44*(r/IRIS)**2,small*np.cos(angle)-R],True)
-    r=np.linspace(.2,14.2,58)
+    r=np.linspace(.2,14.2,22 if web else 58)
     shell=lathe(r,sag(r,0),False)
     return inner,shell
 
@@ -142,7 +142,7 @@ def socket(m,face,p):
             prev=cur
         # These are only sampling rings. Project all of them onto the
         # continuous pre-cut sculpt instead of building a second surface.
-        t=np.arange(1,23)[:,None]/22
+        t=np.r_[np.linspace(.051,.85,13),20/22,21/22,1.][:,None]
         target=np.c_[u,v,sag(u,v)+.405]
         grid=rim+(target-rim)*t[:,:,None]
         skin=project(grid.reshape(-1,3),pole,axes,p).reshape(grid.shape)
@@ -155,8 +155,8 @@ def socket(m,face,p):
             wgt=ease5(.0,.975,t[j,0])
             strip(row,np.c_[(closed-v)*wgt,(joy-v)*wgt,line,half*t[j,0]])
         # Wet lid edge, then a widening socket behind the eyeball.
-        for j in range(1,21):
-            t=j/20
+        for j in range(1,10):
+            t=j/9
             h=u*(1+.245*t)
             k=v*(1+.46*t)
             d=sag(h,k)+.405-1.25*smooth(0,.2,t)-17*t*t
