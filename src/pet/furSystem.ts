@@ -16,15 +16,15 @@ uniform mat4 uBoneMatrices[${BONE_COUNT}];
 uniform vec4 uBrushPos[${MAX_BRUSH_POINTS}];   // xyz = bind point, w = strength
 uniform vec3 uBrushDir[${MAX_BRUSH_POINTS}];   // bind-space stroke direction
 uniform float uSoftness;
-uniform float uDango, uHappySquint;
+uniform float uDango, uHappySquint, uNoseY;
 
 // Move the actual lip fold and its fur roots together in skull space.
 // The philtrum stays still, and the lift fades before the lowest follicles.
 vec3 relaxedMuzzle(vec3 p) {
-  if (uDango < .5 || uHappySquint < .001 || p.x < .208 || p.y > .2477) return p;
+  if (uDango < .5 || uHappySquint < .001 || p.x < .208 || p.y > uNoseY-.0123) return p;
   float side = abs(p.z);
   float curl = smoothstep(.003, .012, side) * (1.-smoothstep(.013, .019, side));
-  float fold = smoothstep(.239, .2455, p.y) * (1.-smoothstep(.2457, .2477, p.y));
+  float fold = smoothstep(-.021,-.0145,p.y-uNoseY)*(1.-smoothstep(-.0143,-.0123,p.y-uNoseY));
   p.y += .00113 * smoothstep(.03, .92, uHappySquint) * smoothstep(.208,.221,p.x) * curl * fold;
   return p;
 }
@@ -63,7 +63,7 @@ void evalBrushField(vec3 bindPos, out float press, out vec3 strokeVec) {
 }
 
 float indent(float press, float compressMask) {
-  return 0.00145 * min(1.25, uSoftness) * compressMask * press;
+  return mix(.00145,.00236,uDango)*min(1.4,uSoftness) * compressMask * press;
 }
 `
 
@@ -256,7 +256,7 @@ void main() {
     // At the centre of a front-projected muzzle, a triangle can straddle
     // the cylindrical seam. Interpolate the point before taking its angle.
     if (uFrontPortrait > .5 && vBindPos.x > .18) {
-      chart.y = .5 + atan(vBindPos.z, vBindPos.y-.28) / 6.28318530718;
+      chart.y = .5 + atan(vBindPos.z, vBindPos.y-uNoseY-.020) / 6.28318530718;
     }
     // Measure the short way round the atlas when choosing a mip level.
     vec2 du = dFdx(chart), dv = dFdy(chart);
@@ -492,7 +492,7 @@ void main() {
   // Coat-tinted soft velvet rim halo
   float rim = pow(1.0 - ndv, 3.2) * (0.28 + 0.72 * max(0.0, ndl + 0.35));
   vec3 rimTint = albedo * 1.15 + vec3(0.02);
-  vec3 rimGlow = uSunColor * rimTint * rim * mix(0.04, 0.13, furRegion);
+  vec3 rimGlow = uSunColor * rimTint * rim * mix(.04, .13+.057*uDango, furRegion);
 
   // Tactile velvet brushing sheen directly on the skin coat so combed strokes look silky & continuous!
   float brushSpec = 0.0;
@@ -626,7 +626,7 @@ void main() {
       eyelash=smoothstep(mix(-.012,.022,close),mix(.16,.27,close),gap);
     }
   }
-  if(uDango>.5 && bindPos.x>.217 && abs(bindPos.z)<.0013 && abs(bindPos.y-.252)<.005) eyelash=0.;
+  if(uDango>.5 && bindPos.x>.217 && abs(bindPos.z)<.0013 && abs(bindPos.y-uNoseY+.008)<.005) eyelash=0.;
   if ((uDango<.5 && aFurParam.w > .18) || aFurParam.y > .22) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vAlpha = 0.0;
@@ -664,10 +664,21 @@ void main() {
   vec3 lateral = stroke - n * dot(stroke, n) - flow * dot(stroke, flow);
   vec3 combed = normalize(flow + lateral * (1.54 * brushMix));
   float lift = mix(0.26 + 0.24 * aSeed.y + 0.11 * guard, 0.10, brushMix);
-  float velvet=uDango*smoothstep(.194,.256,bindPos.y)*smoothstep(.082,.139,bindPos.x);
-  float cheek=velvet*smoothstep(.032,.056,abs(bindPos.z))*(1.-smoothstep(.272,.319,bindPos.y));
-  lift*=1.-.66*velvet+.235*cheek;
+  float velvet=uDango*smoothstep(.172,.234,bindPos.y)*smoothstep(.082,.139,bindPos.x);
+  float cheek=velvet*smoothstep(.032,.056,abs(bindPos.z))*(1.-smoothstep(.250,.297,bindPos.y));
+  // Dense short down lifts the outline. Long hairs follow the grain,
+  // with shorter upright fibres on the cheeks and at the breast.
+  float plush=uDango*smoothstep(.008,.034,bindPos.y)*(1.-velvet+.74*cheek);
+  lift*=1.-.69*velvet+.29*cheek;
+  lift+=plush*(.22-.19*guard-.09*aSeed.x);
+  strandLen*=1.-.16*guard*plush;
   if(uDango>.5) lift+=.32*(1.-smoothstep(.003,.009,bindPos.y));
+  // The broad cheek follows the jaw towards the throat. Lay the outer
+  // coat down on this arc without flattening the bib or the ear tufts.
+  float fringe = cheek*smoothstep(.054,.068,abs(bindPos.z))*
+    smoothstep(.212,.234,bindPos.y)*(1.-smoothstep(.189,.211,bindPos.x))*
+    smoothstep(.127,.155,bindPos.x);
+  lift*=1.-.42*fringe;
   lift=mix(lift,.32+.16*aSeed.y,feather);
   strandLen*=1.+.26*feather;
   strandLen*=1.-.24*brushMix;
@@ -693,7 +704,7 @@ void main() {
   float camDist = length(cameraPosition - worldPos);
   float baseW = (0.000095 + 0.000079 * aSeed.z + camDist * 0.000093) *
     uDensityWidth * (0.94 + 0.12 * guard);
-  baseW*=1.-.39*feather;
+  baseW*=(1.-.39*feather)*(1.+.24*plush);
   float taper = 1.0 - 0.27 * t - 0.70 * t * t;
   // Include the subpixel footprint so fine tips still rasterize between
   // sample centres. The fragment stage integrates their true coverage.
@@ -786,7 +797,7 @@ void main() {
   float ndv = clamp(dot(n, v), 0.0, 1.0);
   float rim = pow(1.0 - ndv, 2.8) * (0.36 + 0.64 * max(0.0, ndl + 0.35));
   vec3 rimTint = albedo * 1.1 + vec3(0.04);
-  vec3 rimGlow = uSunColor * rimTint * rim * (0.16 + 0.48 * vT);
+  vec3 rimGlow = uSunColor * rimTint * rim * (0.16 + .08*uDango + 0.48 * vT);
 
   // Tactile soft plush shadow directly in the velvet furrow beneath petting fingertips
   float pressShade = 1.0 - 0.34 * min(1.0, vPress) * (1.0 - 0.42 * vT);
@@ -905,6 +916,7 @@ export class PetFurSystem {
       uDango: { value: surface.rig.modelKey === 'dango' ? 1 : 0 },
       uChestnut: { value: morph.coatStyle === 'chestnut' ? 1 : 0 },
       uEyeColor: { value: new THREE.Color(morph.eyeColor) },
+      uNoseY: { value: surface.face.nose[1] },
       uNoseColor: { value: new THREE.Color(morph.noseColor) },
       uEyeL: { value: new THREE.Vector3(...surface.face.eyeL) },
       uEyeR: { value: new THREE.Vector3(...surface.face.eyeR) },
@@ -1188,7 +1200,7 @@ export class PetFurSystem {
     const u = this.undercoatMat.uniforms
     this.group.updateWorldMatrix(true, false)
     this.posedHead.copy(this.headCenter).applyMatrix4(boneMatrices[4]).applyMatrix4(this.group.matrixWorld)
-    u.uHeadShadow.value.set(this.posedHead.x, this.posedHead.y, this.posedHead.z, (.061) * boneMatrices[4].getMaxScaleOnAxis())
+    u.uHeadShadow.value.set(this.posedHead.x, this.posedHead.y, this.posedHead.z, (u.uDango.value ? .073 : .061) * boneMatrices[4].getMaxScaleOnAxis())
     u.uHeadBasis.value.setFromMatrix4(boneMatrices[4]).premultiply(this.worldBasis.setFromMatrix4(this.group.matrixWorld))
     // Coupled fixation shifts. Use the same offset on both irises and
     // keep the reflected window fixed in the room.

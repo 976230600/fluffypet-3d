@@ -14,6 +14,11 @@ def mix(a,b,t):
 
 def paint(points, face, tail, tailweight, segment):
     x,y,z=points.T*1000
+    # Keep the crown, eye rings and necklaces registered after lowering
+    # the skull onto the chest. The socks stay fixed at ground level.
+    lift=(260.-1000*face['nose'][1])
+    skull=ramp(69,169,x)*ramp(141,208,y)
+    y=y+12*ramp(32,124,y)+(lift-12)*skull
     a=np.abs(z)
     # Work in display RGB for painted boundaries, then convert to linear.
     ink=np.array([39.,40.,45.])
@@ -32,19 +37,21 @@ def paint(points, face, tail, tailweight, segment):
     # Elongated, incomplete crescents, with slightly different centres on
     # the two flanks. Connect the upper arc to the three dorsal ribbons.
     u=x+33+6*np.sign(z)-.38*(y-173)+1.24*ripple+7*sin(.062*y+.008*z)+flick
-    v=y-178+5*sin(.04*x+.7)+.045*z+.85*ripple+1.2*flick
+    v=y-184+5*sin(.04*x+.7)+.045*z+.85*ripple+1.2*flick
     theta=np.arctan2(v,u)
-    r=hypot(u/75,v/54)+.088*sin(3*theta+.22)+.135*cos(theta-.63)+.036*sin(5*theta+.052*z)
+    r=hypot(u/77,v/66)+.088*sin(3*theta+.22)+.135*cos(theta-.63)+.036*sin(5*theta+.052*z)
     core=1-ramp(.415,.66,r)
-    pearl=exp(-((u+13+.6*v)/11)**2-((v-12)/9)**2)
+    pearl=exp(-((u+15+.45*v)/14)**2-((v-11)/11)**2)
     band=ramp(.606,.842,r)*(1-ramp(1.18,1.46,r))
-    bull=mx(core*(1-.73*pearl),band)
+    bull=mx(core*(1-.94*pearl),band)
     dorsal=mx(1-ramp(9,18,a+ripple+flick),1-ramp(8,17,np.abs(a-30+1.3*ripple+flick)))
-    back=ramp(204,247,y+.18*a)
+    # On the fuller body the shoulder wings wrap high over the ribs.
+    # Keep the lighter arcs continuous out to the dorsal saddle.
+    back=ramp(217,258,y+.10*a)*(1-.79*ramp(43,69,a))
     dark=bull*(1-back)+dorsal*back
     dark=mx(dark,.61*ramp(176,232,y)*(1-ramp(-82,-40,x)))
     # Butterfly markings fan from the scapulae into the rib cage.
-    fan=x-69+.41*(y-184)+.012*(y-184)**2+1.46*ripple+.9*flick
+    fan=x-67+.31*(y-184)+.0044*(y-184)**2+1.46*ripple+.9*flick
     wing=mx(1-ramp(8,21,np.abs(fan)),1-ramp(7,18,np.abs(fan-30-9*sin(.067*y))))
     shoulder=ramp(29,56,x+.16*(y-175))*(1-back*.63)
     dark+=(wing-dark)*shoulder
@@ -55,13 +62,14 @@ def paint(points, face, tail, tailweight, segment):
     # Continue the saddle over the scapulae with a silver fork.
     saddle=ramp(203,246,y+.15*a)
     dark=mx(dark,saddle*dorsal)
-    coat=mix(silvercoat,ink,.256+.636*dark)
-    underside=1-ramp(112,154,y+.43*a+ripple)
+    dark=mx(dark,.64*saddle*ramp(39,59,a+flick+ripple))
+    coat=mix(silvercoat,ink,.268+.692*dark)
+    underside=1-ramp(96,136,y+.38*a+ripple)
     dots=ramp(1.11,1.96,sin(x*.22+z*.14+.3*ripple)+cos(.33*z-.14*x))
     coat=mix(coat,mix(snow,ink,.45*dots),underside)
     rings=ramp(-.48,.69,cos(.192*y+.05*x+sin(.14*z)+.26*ripple+.15*flick))
     leg=mx(ramp(45,80,x)*(1-ramp(124,163,y)),1-ramp(80,113,y))
-    socks=ramp(30,49,y+.16*a+.23*ripple)
+    socks=ramp(35,51,y+.13*a+.23*ripple)
     arms=mix(snow,mix(silvercoat,ink,.185+rings*.678),socks)
     coat=mix(coat,arms,leg)
     # Broken necklaces sweep up at the shoulders. Pale sternum at centre.
@@ -71,10 +79,10 @@ def paint(points, face, tail, tailweight, segment):
     # Let the necklaces break into misted flecks behind the jaw. The
     # contracted skin on a sleeping neck otherwise compresses a stripe
     # into an apparently continuous diagonal seam.
-    collar *= 1-.83*ramp(29,54,a+.9*ripple)*ramp(177,211,y)
+    collar *= 1-.83*ramp(34,64,a+.9*ripple)*ramp(177,211,y)
     bib=mix(snow,ink,.11+.77*collar*(.54+.46*ramp(2,15,np.abs(z+7+1.3*ripple))))
     bib=mix(bib,ink,.29*dots*(1-ramp(163,195,y)))
-    throat=ramp(98,140,x+.23*(y-174))*ramp(110,157,y)*(1-ramp(223,255,y))
+    throat=ramp(108,149,x+.16*(y-174)-.15*a)*ramp(110,157,y)*(1-ramp(223,255,y))
     coat=mix(coat,bib,throat)
     # Five crown bands narrow at the brow and fan back down the nape.
     g=.43*ripple+.41*speckle
@@ -102,10 +110,11 @@ def paint(points, face, tail, tailweight, segment):
     sweep=mx((1-ramp(1.7,4.,np.abs(upper)))*ramp(31,37,a),
              (1-ramp(1.5,4.2,np.abs(lower)))*ramp(24,34,a))
     head=mix(head,ink,.73*sweep*ramp(163,196,x))
-    cheek=ramp(40,56,a)*(1-ramp(273,308,y))*(.52+.48*sin(.37*y+.4*g+.11*a))
+    cheek=ramp(44,68,a)*(1-ramp(273,308,y))*(.52+.48*sin(.37*y+.4*g+.11*a))
     head=mix(head,ink,.38*cheek)
     front=ramp(181,209,x)
     _,ey,ez=np.array(face['eyeL'])*1000
+    ey+=lift
     rx,ry,slope=face['eyeShapeL']
     eyeu=(a-ez)/(rx*1000)
     eyev=(y-ey)/(ry*1000)-slope*eyeu

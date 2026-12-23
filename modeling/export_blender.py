@@ -211,7 +211,7 @@ def paint_face(mesh, p, rig, face):
     eye = 1-smooth(.024,.122+.018*smooth(-.2,.4,v),edge)
     # Reuse the fitted follicles and the planum profile from dangoMuzzle.
     w=np.abs(z)*1000
-    dy=y*1000-260
+    dy=(y-face['nose'][1])*1000
     def rim(a,b,r):
         return np.maximum(a,b)+.25*np.maximum(0,r-np.abs(a-b))**2/r
     roof=dy-3.78+.018*w*w+.27*np.exp(-.34*w*w)
@@ -384,7 +384,7 @@ def add_fur(obj, points, face, flows, params):
     mesh = obj.data
     x, y, z = points.T
     feather = smooth(.09,.70,-params[:,3])
-    length = params[:,0]*(1+.95*feather)
+    length = params[:,0]*(1.31+.79*feather)
     length[(y<.009)&(params[:,3]>.17)] = 0
     # Silver furnishings are rooted in the taupe cup, with separate
     # strand colour, so the skin stays visible beneath the hairs.
@@ -458,7 +458,7 @@ def add_fur(obj, points, face, flows, params):
     for direction in ('INPUT','OUTPUT'):
         tree.interface.new_socket(name='Geometry', in_out=direction, socket_type='NodeSocketGeometry')
     density = tree.interface.new_socket(name='Hairs per square metre', in_out='INPUT', socket_type='NodeSocketFloat')
-    density.default_value = 515000
+    density.default_value = 672000
     density.min_value = 0
     density.max_value = 1800000
     def node(name,label,x,y):
@@ -526,7 +526,7 @@ def add_fur(obj, points, face, flows, params):
     link(grain,0,tangent,0)
     link(project,0,tangent,1)
     lift = vector('SCALE','Lift',-785,410)
-    lift.inputs['Scale'].default_value = .24
+    lift.inputs['Scale'].default_value = .37
     link(normals,0,lift,0)
     direction = vector('ADD','Outward grain',-573,222)
     link(lift,0,direction,0)
@@ -550,7 +550,7 @@ def add_fur(obj, points, face, flows, params):
         curve.inputs[key].default_value = co
     fac = node('GeometryNodeSplineParameter','Root to tip',-1300,-504)
     radius = node('ShaderNodeMapRange','Taper',-1030,-571)
-    radius.inputs['To Min'].default_value = .000090
+    radius.inputs['To Min'].default_value = .000105
     radius.inputs['To Max'].default_value = .000014
     link(fac,'Factor',radius,'Value')
     hair = node('GeometryNodeSetCurveRadius','Fibre radius',-775,-304)
@@ -805,7 +805,7 @@ def face_study(target,rig):
     scene=bpy.context.scene
     center=Vector(blender_coordinates(rig['head']))
     camera=scene.camera
-    distance=.222*camera.data.lens/camera.data.sensor_width
+    distance=.236*camera.data.lens/camera.data.sensor_width
     camera.location=center+Vector((0,-distance,.06*distance))
     camera.rotation_euler=(center-camera.location).to_track_quat('-Z','Y').to_euler()
     scene.render.resolution_x=1152
@@ -842,7 +842,7 @@ def pad_studies(target, rig):
     center.z=.005
     camera=scene.camera
     camera.data.type='ORTHO'
-    camera.data.ortho_scale=.062
+    camera.data.ortho_scale=.069
     camera.location=center+Vector((-.053,.019,-.088))
     # Rotate the lens about the view axis so the toes point up.
     view=(center-camera.location).normalized()

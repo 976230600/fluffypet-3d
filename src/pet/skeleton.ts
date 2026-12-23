@@ -256,8 +256,8 @@ export class PetSkeleton {
     // Load the rear haunches first. On a loaf both shoulder blades descend,
     // with a little extra width as the ribcage settles on the forelegs.
     const settle = dango ? smoothstep(0,0.30,turn) * (1-smoothstep(0.55,0.83,turn)) : 0
-    const hipDrop = dango ? .106 * sit + .103 * loaf - .005 * turn : (belly + (calico ? 0.003 : 0.009)) * rest - 0.045 * turn
-    const chestDrop = dango ? -.005 * sit + .100 * loaf - .007 * turn : 0.011 * sit + (belly + 0.001) * loaf - 0.037 * turn
+    const hipDrop = dango ? .094 * sit + .092 * loaf - .018 * turn : (belly + (calico ? 0.003 : 0.009)) * rest - 0.045 * turn
+    const chestDrop = dango ? -.003 * sit + .081 * loaf - .005 * turn : 0.011 * sit + (belly + 0.001) * loaf - 0.037 * turn
     const hip = add(r.pelvis, [
       (dango ? .043 : .035) * sit + .007 * loaf - (0.024 + 0.011 * sit) * stance + (dance?.hipShiftX ?? 0) * d * 0.55,
       -hipDrop + legRise + stance * (0.014 * (1 - rest) - 0.009 * sit) + bob + breath * 0.25 + bounce * (dango && bounce<0 ? .45-.245*sit : .45),
@@ -270,21 +270,21 @@ export class PetSkeleton {
     ])
     chest[1] += .011*push
     chest[2] += side*(.011*turn-.006*leanIn)
-    const hipPitch = sit * (dango ? .47 : .32) + (dango ? .215*(loaf-turn) : 0)
+    const hipPitch = sit * (dango ? .47 : .32) + (dango ? .109*(loaf-turn) : 0)
     const lean = d * (dance?.torsoLean ?? 0)
     const hipM = scaleM(compose(rotY(-bend * 0.10), rotZ(hipPitch)), 1 + 0.12 * stance, 1 + 0.04 * stance, 1 + girth + (dango ? .069 : .04) * rest + 0.16 * stance + 0.18 * sit * stance)
     // Bring the sternum over the elbows as the scapulae slide back.
     const sitLift = dango ? sit : 0
     const chestM = scaleM(compose(rotY(bend * 0.13 + (dance?.shoulderTwist ?? 0) * d * 0.65),
       compose(rotX((dance?.shoulderRoll ?? 0) * d * 0.68), rotZ(sit * (dango ? .25 : .24) + lean * 0.55))),
-      1 + .08 * stance - .08 * sitLift, 1 + .06 * stance, 1 + girth + .045 * loaf + .18 * stance - .088 * sitLift)
+      1 + .08 * stance - .08 * sitLift, 1 + .06 * stance, 1 + girth + .045 * loaf + .18 * stance - .016 * sitLift)
     const spine = mix(hip, chest, 0.5)
-    spine[1] += (dango ? .015 : .009) * sit + (dango ? -.004 : .005) * loaf
+    spine[1] += (dango ? .015 : .009) * sit + (dango ? .0097*(loaf-turn) : .005*loaf)
     spine[2]-=side*(.012*turn+.009*leanIn)
     const spinePitch = Math.atan2(chest[1] - hip[1], chest[0] - hip[0]) -
       Math.atan2(r.chest[1] - r.pelvis[1], r.chest[0] - r.pelvis[0])
     this.writeBone(0, r.pelvis, hip, hipM)
-    this.writeBone(1, r.spine, spine, scaleM(rotZ(spinePitch), 1 + 0.13 * stance, 1, 1 + girth + 0.12 * stance + (dango ? .194*sit+.045*loaf : 0)))
+    this.writeBone(1, r.spine, spine, scaleM(rotZ(spinePitch), 1 + 0.13 * stance, 1, 1 + girth + 0.12 * stance + (dango ? .107*sit+.052*loaf : 0)))
     this.writeBone(2, r.chest, chest, chestM)
 
     // A relaxed gaze with a small nuzzle. The skull stays rigid, and the
@@ -296,7 +296,7 @@ export class PetSkeleton {
     if (dango) {
       head[0] -= .016 * sit + .004 * walk + .021*motion.reach
       head[0] += .011*(loaf-turn)
-      head[1] += .007*sit - .030*loaf - .004*walk - .028*snooze - .003*leanIn
+      head[1] += .007*sit - .030*loaf - .004*walk - .024*snooze - .003*leanIn
     }
     head[0] += (0.009 - 0.021 * sit) * stance
     head[1] += stance * (0.004 * sit - 0.024 * (1 - rest) - 0.004 * loaf)
@@ -323,8 +323,8 @@ export class PetSkeleton {
     // Roll support and face landmarks are still solved on the skull itself.
     const tuckNeck = dango ? (loaf - turn) : 0
     const neckM = compose(rotX(tilt * .46), compose(rotY(yaw * .5), rotZ(pitch * .45 + .11 * sit - .34*tuckNeck)))
-    cervical[0] += .005*tuckNeck
-    cervical[1] += .006*snooze - .002*tuckNeck
+    cervical[0] += .003*tuckNeck
+    cervical[1] += .003*snooze - .003*tuckNeck
     this.writeBone(3, r.neck, cervical,
       scaleM(neckM, 1 - .18*stance, 1 - .09*stance+.018*snooze, 1 - .21*stance + .075*tuckNeck + .026*sitLift))
     this.writeBone(4, r.head, head, headM)
@@ -467,7 +467,7 @@ export class PetSkeleton {
     if(!lock.locked && other.locked){
       const otherZ=s*(other.x-pos.x)+c*(other.z-pos.z)
       const side=leg%2 ? -1 : 1
-      const clearance=.046-side*(foot[2]-otherZ)
+      const clearance=(this.rig.modelKey==='dango' ? .055 : .046)-side*(foot[2]-otherZ)
       const landing=phase<=STANCE ? 1 : smoothstep(.65,.89,phase)
       foot[2]+=side*max(0,clearance)*landing
     }
@@ -530,7 +530,7 @@ export class PetSkeleton {
         if (dango) {
           foot[0] -= .004 * sit + .018 * (loaf-turn)
           foot[1] -= .008 * (loaf-turn) + (.026 + .011*Number(near))*turn*turn
-          foot[2] -= side * .007 * sit
+          foot[2] -= side * (.002 * sit - .005*loaf)
           pitch += .42 * (loaf-turn) - .19*turn + .09*knead
         }
         pitch += -0.42 * loaf + 0.64 * turn - 0.76 * reach - 0.12 * knead
@@ -553,7 +553,7 @@ export class PetSkeleton {
       if (dango && !front) {
         foot[0] -= .007*sit - .004*loaf + .018*turn*(near ? 1 : -1)
         foot[1] -= .001*rest + .012*turn*turn
-        foot[2] -= side*(.011*sit+.006*loaf)
+        foot[2] -= side*(.005*sit+.002*loaf)
       }
       if (dango && turn > 0) {
         // Let the supporting ankle tuck under the hip as the cat rolls.
@@ -588,10 +588,10 @@ export class PetSkeleton {
         const target: Vec3 = front
           ? [(near ? .126 : .154)-.016*back+.006*pawBeat,
              (near ? -.029 : -.017)+.002*back-.004*pawBeat,
-             side*(near ? .027 : .073-.041*back)]
+             side*(near ? .034 : .088-.050*back)]
           : [(near ? -.082 : -.052)+.006*back,
              (near ? -.044 : -.024)+.012*back+.003*pawBeat,
-             side*(near ? .045 : .084-.048*back)]
+             side*(near ? .052 : .097-.054*back)]
         const flexion = front
           ? (near ? -.88 : -.70) + .065*back + .115*pawBeat
           : (near ? -.62 : -.38) - .14*back
@@ -614,22 +614,22 @@ export class PetSkeleton {
         let hinge: Vec3, cuff: Vec3
         if (front) {
           cuff = add(foot, applyM(pawFrame, sub(ankle,paw)))
-          cuff[1] -= .0055*reachFloor
+          cuff[1] -= .0008*reachFloor
           hinge = [joint[0]-.014*sit-.035*fold-.010*turn+swing*.57+.25*d*delta[1]+.081*reachFloor,
-            joint[1]-.078*fold-.064*turn-.009*reachFloor+.26*(delta[1]-.006*fold),
+            joint[1]-.074*fold-.052*turn-.003*reachFloor+.26*(delta[1]-.006*fold),
             joint[2]+side*(-.007*fold-.007*sit+.013*reachFloor)+.55*delta[2]]
         } else {
           base[2] += side*.003*rest
           hinge = [joint[0]+.057*sit+.031*fold+.014*turn+swing*.43,
-            joint[1]-.049*sit-.058*fold-.069*turn+.32*lift*walk,
+            joint[1]-.039*sit-.045*fold-.050*turn+.32*lift*walk,
             joint[2]+side*(.007*sit+.006*loaf)+.37*delta[2]]
           cuff = [ankle[0]+.049*sit+.038*fold-.021*turn+swing*.85,
-            ankle[1]-.045*rest+.92*delta[1]+.004*turn,foot[2]]
-          cuff=mix(cuff,[near ? -.115 : -.097,near ? -.009 : .007,side*(near ? .051 : .077-.031*back)],curl)
+            ankle[1]-.040*rest+.92*delta[1]+.004*turn,foot[2]]
+          cuff=mix(cuff,[near ? -.115 : -.097,near ? -.009 : .007,side*(near ? .059 : .09-.034*back)],curl)
         }
         const elbow: Vec3 = front
-          ? [near ? .066 : .089, .026+.005*back,side*(near ? .054 : .061-.009*back)]
-          : [near ? -.057 : -.036, .038+.009*back,side*(near ? .052 : .067-.019*back)]
+          ? [near ? .066 : .089, .026+.005*back,side*(near ? .063 : .075-.012*back)]
+          : [near ? -.057 : -.036, .038+.009*back,side*(near ? .059 : .078-.021*back)]
         hinge=mix(hinge,elbow,curl)
         if (!front) this.segment(24+i,ankle,paw,cuff,foot)
         this.segment(b,root,joint,base,hinge)
@@ -707,7 +707,7 @@ export class PetSkeleton {
       } else {
         const az=(rest-turn)*wrap[i]+turn*reaction.roll.side*drape[i]
           +u*((1-.72*rest+.27*turn)*wag+.16*(dance?.tailSwing??.8)*beat)
-        const clearance=.0188-.0022*u
+        const clearance=.0220-.0022*u
         const reach=clamp((floor+clearance-origin.y)/len,-1,1)
         const falling=max(-descent[i],Math.asin(reach))
         const standing=lifted[i]+.055*wave*u-.24*walk+u*(.035*pet+.06*beat)

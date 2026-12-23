@@ -9,8 +9,8 @@ export const PRESET_PETS: PetProfile[] = [
     morph: {
       sleepStyle: 'sphinx',
       coatStyle: 'ruirui', frame: 'adult', earStyle: 'cat', earScale: 1, muzzleLength: 1,
-      chonkiness: 1.08, legLength: 1, tailLength: 1, tailFluff: 1.24,
-      furLength: 1.075, furSoftness: 1.21, eyeColor: '#9ab06b', noseColor: '#b8634a',
+      chonkiness: 1.08, legLength: 1, tailLength: 1, tailFluff: 1.41,
+      furLength: 1.31, furSoftness: 1.38, eyeColor: '#9ab06b', noseColor: '#b8634a',
       pawPadColor: '#332d2d', innerEarColor: '#8a898f', whiskerColor: '#ffffff'
     }
   },

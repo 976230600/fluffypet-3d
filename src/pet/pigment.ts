@@ -5,11 +5,12 @@ uniform float uChestnut;
 uniform float uDango;
 varying vec3 vTabby;
 uniform vec3 uFollicles[12];
+uniform float uNoseY;
 
 // Both the ribbons and undercoat receive warm bounce below the whisker pads.
 // Multiplication by pigment preserves the original colours on custom pets.
 float muzzleVelvet(vec3 p) {
-  return uDango*smoothstep(.173,.207,p.x)*(1.-smoothstep(.255,.272,p.y))
+  return uDango*smoothstep(.173,.207,p.x)*(1.-smoothstep(-.005,.012,p.y-uNoseY))
     *(1.-smoothstep(.022,.043,abs(p.z)));
 }
 vec3 muzzleBounce(vec3 p,vec3 normal) {
@@ -32,7 +33,7 @@ float nasalJoin(float a,float b,float r) {
 }
 vec3 dangoMuzzle(vec3 col, vec3 bind, vec3 leather) {
   vec3 p=bind*1000.;
-  float w=abs(p.z), y=p.y-260.;
+  float w=abs(p.z), y=p.y-uNoseY*1000.;
   if(p.x<204. || y>10. || y< -29. || w>28.) return col;
   float front=smoothstep(205.,217.,p.x);
   // Keep this rest curve registered to lip_height in the sculpt.

@@ -6,19 +6,22 @@ from hashlib import sha256
 
 # Adult proportions in millimetres. All targets are design choices.
 # Silver tabby with a short bridge and broad cheek pads.
-GOALS = dict(width=57.6, crown=52.7, depth=51.2, cheek=6.56, cheekY=262., jaw=17.8,
-             jawY=241.5, whisker=15.4, lipX=214.2, noseX=234.15, noseY=260.,
+GOALS = dict(width=62.4, crown=53.5, depth=51.3, cheek=11.7, cheekY=262., jaw=23.7,
+             jawY=240.7, whisker=15.4, lipX=214.2, noseX=233.7, noseY=260.,
              eyeSep=24.65, eyeY=281.65, eyeRx=11.16, eyeRy=9.29, earGap=33.2, earSpread=20.6,
-             earEnd=347.35, earBase=22.8, earCup=9.15, neck=46.6, ruff=65., hip=64.3,
-             rib=67.6, thigh=26.7, wrist=16.3, paw=19.8, ankle=15., tail=17.35)
+             earEnd=347.35, earBase=22.8, earCup=9.15, neck=59.5, ruff=78.6, hip=78.7,
+             rib=82.1, belly=84.5, thigh=36.2, arm=25.1, wrist=20.7, paw=23.45, foot=23.6, ankle=19.4, tail=20.65)
 PROBES = np.array([
- (169,329,0),(169,325,20),(173,319,32),(169,300,51),(170,283,59),(175,267,64),
- (177,250,58),(177,241,48),(204,230,0),(216,237,0),(224,245,10),
+ (169,329,0),(169,325,20),(173,319,32),(169,300,57),(170,283,68),(175,267,74),
+ (177,250,67),(177,241,57),(204,227,0),(216,237,0),(224,245,10),
  (228.6,252,11),(234,260,0),(225,270,0),(218,281,0),(211,302,0),
  (217,281,25),(219,291,25),(216,295,26),(211,273,37),(217,266,20),
- (151,278,-57),(137,272,47),(159,290,56),(152,299,52),(170,286,58),
- (-106,184,66),(-30,179,65),(32,180,67),(85,183,70),(-118,140,60)
+ (151,278,-68),(137,272,57),(159,290,65),(152,299,57),(170,286,68),
+ (-106,169,79),(-30,166,82),(32,167,81),(85,171,79),(-118,136,73),
+ (-35,80,0),(-8,258,0),(8,88,0),(112,42,60),(-124,44,61)
 ],float)
+PROBES[:26,1]-=HEAD_DROP
+
 def errors(p):
     # The controls are soft priors. Boundary and landmark terms compete.
     a = [(p[k] - target) * (3.2 if k in ('eyeSep','eyeRx','eyeRy','eyeY','noseY','noseX','earGap','earEnd','depth','crown','width','cheek','earBase','earSpread') else 1.55)
@@ -29,7 +32,7 @@ def errors(p):
 def score(r): return float(np.dot(r,r))
 
 def topology(p):
-    v,t = volume(p,4.)
+    v,t = volume(p,3.6)
     m=trimesh.Trimesh(v,t,process=True)
     v=m.vertices
     # Independent of triangle order: reflected surface distance and ground contacts.
@@ -56,6 +59,26 @@ def silhouettes(m,out):
         for a,b,c in faces:
             draw.polygon((pts[a],pts[b],pts[c]),49)
     canvas.save(out)
+
+# Fit a continuous apple-shaped outline from the mandibular shelf
+# through the eye line and temple. Endpoints join the unchanged neck
+# and ear with zero slope. Work on the actual simplified mesh.
+def fit_cheeks(p):
+    from scipy.optimize import least_squares
+    m=mesh(p,1.22,96000)
+    x,y,z=m.vertices.T
+    keep=(x>141)&(z>45)&(y>210)&(y<286)
+    x,y,z=x[keep],y[keep],z[keep]
+    sections=[np.abs(y-h)<1.8 for h in CHEEK_Y[1:-1]]
+    target=np.array([64.1,67.1,69.1,69.65,69.31,68.47,66.86,64.40,61.33])
+    def residual(q):
+        outline=z-cheek_inset(x,y,z,np.r_[0.,q,0.])
+        errors=[max(outline[i])-r for i,r in zip(sections,target)]
+        return np.r_[errors,.19*np.diff(np.r_[0.,q,0.],n=2)]
+    fit=least_squares(residual,np.array([0.,1.,2.55,4.,5.,5.45,5.35,4.69,2.72]),
+                      bounds=(-1.,6.5))
+    assert fit.success and np.max(np.abs(fit.fun[:len(target)]))<.45
+    p['cheekInset']=np.r_[0.,fit.x,0.].round(5).tolist()
 
 def run(output):
     output.mkdir(exist_ok=True,parents=True)
@@ -97,9 +120,19 @@ def run(output):
         for r in metrics:
             c=r['checks']
             writer.writerow([r['round'],r['parameter'],r['before'],r['after'],r['loss'],c['digest'],c['parts'],c['faces'],c['symmetry99_mm'],max(np.abs(c['floor']))])
-    (Path(__file__).parent/'shape.json').write_text(json.dumps(p,indent=2)+'\n',encoding='utf-8')
+    save_shape(p)
+
+def save_shape(p):
+    fit_cheeks(p)
+    (Path(__file__).parent/'shape.json').write_text(json.dumps(p,indent=2)+'\n',encoding='utf-8',newline='\n')
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('output',type=Path)
-    run(parser.parse_args().output)
+    parser.add_argument('--cheeks-only',action='store_true',
+                        help='Keep the validated body fit and update the cheek profile only')
+    args=parser.parse_args()
+    if args.cheeks_only:
+        save_shape(json.loads(Path(__file__).with_name('shape.json').read_text()))
+    else:
+        run(args.output)

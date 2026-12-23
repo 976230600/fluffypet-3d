@@ -19,8 +19,12 @@ initial = dict(width=55., crown=47., depth=51., cheek=7., cheekY=266., jaw=20.,
                earEnd=353., earBase=22., earCup=8.,
                # Broader shoulders and metatarsals, defined in mm.
                neck=46.4, ruff=65., hip=64.4, rib=67.5, belly=69.2,
-               thigh=26.5, arm=19.7, wrist=16.1, thighZ=36.4,
-               paw=19.75, foot=20.2, ankle=14.85, tail=17.3, legZ=34.8)
+               thigh=26.5, arm=19.7, wrist=16.1, thighZ=41.6,
+               paw=19.75, foot=20.2, ankle=14.85, tail=17.3, legZ=39.6)
+# Keep all face landmarks in the same local frame as the eye/lip
+# fields. Translate the entire vault as one unit onto the thick ruff.
+HEAD_DROP = 22.
+BODY_DROP = 12.
 EYE_SLOPE = np.tan(np.deg2rad(6.3))
 EAR_X, EAR_Y = 153., 300.
 LID_MM = 1.46
@@ -31,7 +35,7 @@ def lid_margin(t):
     arch = np.maximum(0,1-t*t)**.539*(1-.12*corner)
     return LID_CREST*arch*(1-.094*t)-.082*corner
 tail_path = np.array([[-159,208,0],[-204,222,0],[-244,249,0],[-271,290,0],
-                      [-278,339,0],[-268,387,0],[-238,425,0]],float)
+                      [-278,339,0],[-268,387,0],[-238,425,0]],float)-[0,BODY_DROP,0]
 
 def smooth(a,b,x):
     u = np.clip((x-a)/(b-a),0,1)
@@ -91,21 +95,29 @@ def head(x,y,z,p,lid_mm=LID_MM):
     e = lambda *args:ball(x,y,z,*args)
     # A single oval vault. The zygomatic flare falls away on both
     # sides of its apex above a rounded chin.
-    flare = p['cheek']*np.exp(-((y-p['cheekY'])/31.)**2-((x-172)/40.)**2)
-    width = p['width']+flare-1.35*(1-smooth(229,253,y))
+    # Preserve the orbital plane and flare out below the outer canthus.
+    malar = np.exp(-((y-p['cheekY'])/36.)**2-((x-172)/42.)**2)
+    pad = 6.5*np.exp(-((y-262)/31.)**2-((x-172)/40.)**2)
+    temple = (p['width']-57.35)+(p['cheek']-6.5)*malar
+    # Carry the curve through the temples and down beneath the eyes.
+    # This rolls off a full jowl gradually into the broad mandible.
+    temple += (3.4*np.exp(-((y-295)/19)**2)+2.1*np.exp(-((y-245)/14)**2))*np.exp(-((x-172)/36)**2)
+    cheek_z = z/(1.+temple*smooth(32,62,z)/63.)
     # Recede the brow into a sloped frontal vault. The centreline
     # starts receding first, leaving the lateral eyelid roll intact.
     setback = 6.2*smooth(282+10*smooth(4,17,z),324,y)*smooth(165,204,x)
     # Lower only the crown, keeping the throat and adult neck in place.
     vault_y = y+(50.06-p['crown'])*smooth(279,323,y)
-    d = ball(x+setback,vault_y,z,169,276,0,p['depth'],50.06,p['width'])
-    d -= smooth(18,54,z)*(width-p['width'])
+    d = ball(x+setback,vault_y,cheek_z,169,276,0,p['depth'],50.06,57.35)
+    d -= smooth(18,54,z)*(pad-1.35*(1-smooth(229,253,y)))
     # Unify the orbital and malar contours in oblique projection.
     d += 0.76*smooth(36,50,z)*np.exp(-((x-203)/16.)**2-((y-270)/17.)**2)
     # Paired orbital cushions face forward above a small suborbital hollow.
     d -= smooth(181,205,x)*(3.8*np.exp(-((z-35)/16.5)**2-((y-281)/20.)**2)
             -0.7*np.exp(-((z-27)/10.)**2-((y-263)/6.5)**2))
-    d = join(d,e(202,p['jawY'],0,19.7,11.25,p['jaw']),7.8)
+    # Broad, soft mandibular shelf meeting the chin below the whiskers.
+    d = join(d,e(181,247,24,28,20,26),14.)
+    d = join(d,e(201,p['jawY'],0,20.4,13.2,p['jaw']),10.)
     # Shallow stop at the glabella. The short bridge springs from
     # below the stop, with two overlapping but distinct whisker pads.
     d += 1.84*np.exp(-((y-280)/8.4)**2-(z/11.8)**2)*smooth(203,216,x)
@@ -137,20 +149,44 @@ def head(x,y,z,p,lid_mm=LID_MM):
     d -= smooth(185,203,x)*((3.31+.53*t+.25*smooth(.26,.68,t))*arch+.34*cap+lid_mm*fold+orbit+lower-socket)
     return join(d,pinna(x,y,z,p),8.5)
 
+# The body fit and simplification stay fixed. Refine only the outer
+# cheeks on that topology, so changes never re-triangulate a foot or
+# move a whisker. Heights are in the final, planted mesh frame (mm).
+CHEEK_Y = np.array([210.,219.,226.,233.,240.,247.,254.,261.,268.,276.,286.])
+
+def cheek_band(x,z):
+    return (smooth(127.,155.,x)*(1-smooth(187.,214.,x))
+            *smooth(39.,65.,np.abs(z))*np.exp(-((x-176.)/37.)**2))
+
+def cheek_inset(x,y,z,offsets):
+    from scipy.interpolate import CubicSpline
+    profile=CubicSpline(CHEEK_Y,offsets,bc_type='clamped')
+    # A low, broad fillet behind the cheek meets the ear root in plan
+    # view. The neck, breast and the blade itself receive no offset.
+    fillet = (1.92*smooth(126,140,x)*(1-smooth(140,162,x))
+              *smooth(207,239,y)*(1-smooth(266,281,y))*smooth(44,60,np.abs(z)))
+    return cheek_band(x,z)*profile(np.clip(y,CHEEK_Y[0],CHEEK_Y[-1]))-fillet
+
 def trunk(x,y,z,p):
     e = lambda *args:ball(x,y,z,*args)
-    waist = p['rib'] - 2.35*np.exp(-((x+29)/47.)**2)
-    d = ball(x,y,z,6,179,0,147,p['belly'],p['rib']) + (p['rib']-waist)*smooth(16,53,z)
-    d = join(d,e(-103,183,0,72,76,p['hip']),24)
-    # The shoulder tapers forward and down to the sternum. A longer
-    # transition to the upper arms avoids a projecting ball over the wrists.
-    d = join(d,e(86,187,0,60,68,p['ruff']),29)
-    d = join(d,tube(x,y,z,(94,195,0),(151,266,0),p['neck']+4,p['neck']),26)
+    # Continuous thoracolumbar section. A shallow arch across the
+    # saddle keeps the rib cage and pelvis from reading as two balls.
+    hip = 1-smooth(-106,-24,x)
+    shoulder = smooth(4,89,x)
+    breadth = p['rib']+(p['hip']-p['rib'])*hip+(p['ruff']-p['rib'])*shoulder
+    axis = 167+2.2*hip+3.4*shoulder
+    cap = (x-np.clip(x,-94,76))/81.
+    height = p['belly'] + 7.2*np.exp(-((x+12)/65)**2)-2.2*hip-2.4*shoulder
+    # Let the pouch sag behind the ribs, keeping the sternum higher.
+    bottom = p['belly']-5.4+8.3*np.exp(-((x+36)/48)**2)-4*shoulder
+    radius = bottom+(height-bottom)*smooth(157,183,y)
+    d = (np.sqrt(cap*cap+((y-axis)/radius)**2+(z/breadth)**2)-1)*77.
+    # The mane rises out of the breast, following the short neck.
+    d = join(d,tube(x,y,z,(91,177,0),(147,239,0),p['neck']+6,p['neck']),33.)
     return d
 
 def neck_blend(x,y):
-    # Broaden only the nape and throat junction, clear of the chin.
-    return 13+10*(1-smooth(151,187,x))*(1-smooth(250,284,y))
+    return 15+13*(1-smooth(145,185,x))*(1-smooth(235,278,y))
 
 def pad_profile(x,z,p):
     """Sole relief in mm, plus a continuous leather coordinate.
@@ -179,23 +215,23 @@ def pad_profile(x,z,p):
 def limbs(x,y,z,p):
     e = lambda *args:ball(x,y,z,*args)
     f,a = p['legZ'],p['thighZ']
-    fore = tube(x,y,z,(107,170,f),(88,113,f),p['arm']+9,p['arm'])
-    fore = join(fore,tube(x,y,z,(88,115,f),(109,24,f),p['arm']-1,p['wrist']),10)
+    fore = tube(x,y,z,(107,158,f),(88,106,f),p['arm']+9,p['arm'])
+    fore = join(fore,tube(x,y,z,(88,108,f),(109,24,f),p['arm']-1,p['wrist']),10)
     # Lateral compression preserves the length of the hamstrings
     # without the spherical outer haunch of a capsule.
-    thigh = e(-98,155,a-3,46,65,p['thigh'])
-    muscle = tube(x,y,(z-a)*1.38,(-104,166,0),(-75,114,0),29,24)
+    thigh = e(-98,142,a-3,50,65,p['thigh'])
+    muscle = tube(x,y,(z-a)*1.18,(-104,154,0),(-75,105,0),34,28)
     thigh = join(thigh,muscle,12)
-    shin = tube(x,y,(z-a)*1.09,(-79,119,0),(-131,65,0),21,p['ankle']+1.4)
+    shin = tube(x,y,(z-a)*1.09,(-79,109,0),(-131,63,0),24.5,p['ankle']+1.4)
     rear = join(thigh,shin,11)
-    rear = join(rear,tube(x,y,z,(-131,65,a),(-110,20,a),p['ankle']+.6,p['ankle']),8)
+    rear = join(rear,tube(x,y,z,(-131,63,a),(-110,20,a),p['ankle']+.6,p['ankle']),8)
     leg = np.minimum(fore,rear)
     px = np.where(x>0,x-117,x+103)
     pz = np.abs(z-np.where(x>0,f,a))
-    foot = ball(px,y,pz,-3,13,0,p['foot'],15,p['paw'])
+    foot = ball(px,y,pz,-3,14.4,0,p['foot'],16.1,p['paw'])
     for j,l in [(4.45,13.6),(12.,8.3)]:
-        foot = join(foot,ball(px,y,pz,l,11.6,j,11.5,13.4,6.4),1.6)
-    leg = join(leg,foot,7)
+        foot = join(foot,ball(px,y,pz,l,12.7,j,13.8,14.6,7.35),1.6)
+    leg = join(leg,foot,9)
     # Locally sculpt the underside. Gaps lie above the contact points.
     floor,pad = pad_profile(x,z,p)
     radius = 1.35+4.7*(1-smooth(-3.,9.,px))*(1-smooth(.01,.25,pad))
@@ -212,7 +248,7 @@ def field(x,y,z,p):
     z = np.abs(z)
     d = join(trunk(x,y,z,p),limbs(x,y,z,p),15+12*smooth(15,90,x))
     d = join(d,tail(x,y,z,p),16)
-    return join(d,head(x,y,z,p),neck_blend(x,y))
+    return join(d,head(x,y+HEAD_DROP,z,p),neck_blend(x,y))
 
 def volume(p,step):
     # Only evaluate each anatomical field in its padded support box.
@@ -221,13 +257,13 @@ def volume(p,step):
     lo = np.floor(lo/step)*step
     axes = [np.arange(a,b,step,dtype='f') for a,b in zip(lo,hi)]
     grid = np.full(tuple(map(len,axes)),80.,'f')
-    for fn,start,end,k in [(trunk,(-201,69,-105),(210,326,105),15),
+    for fn,start,end,k in [(trunk,(-215,42,-113),(210,326,105),15),
                            (limbs,(-184,-12,-103),(163,240,103),15),
-                           (tail,(-312,172,-43),(-119,456,43),16),
-                           (head,(80,194,-90),(260,394,90),13)]:
+                           (tail,(-312,142,-50),(-119,456,43),16),
+                           (head,(75,152,-92),(260,394,90),13)]:
         sl = tuple(slice(max(0,int((a-l)/step)), int((b-l)/step)+1) for a,b,l in zip(start,end,lo))
         x,y,z = np.ix_(*[a[s] for a,s in zip(axes,sl)])
-        d = fn(x,y,np.abs(z),p)
+        d = fn(x,y+HEAD_DROP if fn is head else y,np.abs(z),p)
         if fn is limbs: k += 12*smooth(15,90,x)
         if fn is head: k = neck_blend(x,y)
         grid[sl] = join(grid[sl],d,k)
@@ -245,7 +281,7 @@ def refine_edges(mesh, soles=False):
         lengths=np.linalg.norm(mesh.vertices[edges[:,0]]-mesh.vertices[edges[:,1]],axis=1)
         selected=(x>13)&(x<171)&(y>18)&(y<178)&(lengths>10.)
         # Preserve the narrow silver channels between the brow stripes.
-        selected |= (x>173)&(y>286)&(np.abs(z)<32)&(lengths>1.98)
+        selected |= (x>173)&(y>286-HEAD_DROP)&(np.abs(z)<32)&(lengths>1.98)
     mid=np.full(len(edges),-1,dtype=np.int64)
     mid[selected]=len(mesh.vertices)+np.arange(selected.sum())
     v=np.vstack([mesh.vertices,mesh.vertices[edges[selected]].mean(axis=1)])

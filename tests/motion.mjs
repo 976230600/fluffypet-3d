@@ -82,17 +82,14 @@ test('Ruirui is one closed adult surface with rigid, symmetric eyes and attached
     mirrored.push(key(x,y,-z))
     if (Math.abs(z)<.009 && x>.135) {
       crown=Math.max(crown,y)
-      if (x>.19) chin=Math.min(chin,y)
+      if (x>.2) chin=Math.min(chin,y)
     }
     if (skinIndices[i*4]===6) earTip=Math.max(earTip,y)
     if (s.furParams[i*4+3]<-.1) tufts++
-    if (y>.245 && y<rig.earL[1] && x>.13) faceWidth=Math.max(faceWidth,Math.abs(z)*2)
+    if (y>face.eyeL[1]-.037 && y<rig.earL[1] && x>.141) faceWidth=Math.max(faceWidth,Math.abs(z)*2)
     if (x>.064 && x<.11 && y>.135 && y<.215) chestWidth=Math.max(chestWidth,Math.abs(z)*2)
     if (x>.066 && x<.11 && skinIndices[i*4]===2) shoulder=Math.max(shoulder,y)
-    if (Math.abs(z)<.02 && y>=.166 && y<.186 && skinIndices[i*4]<=2) {
-      rear=Math.min(rear,x)
-      front=Math.max(front,x)
-    }
+
     if (Math.abs(x)<.026) belly=Math.min(belly,y)
     const eye = z > 0 ? face.eyeL : face.eyeR
     if (x > .19 && Math.hypot(y-eye[1],z-eye[2]) < .010) {
@@ -106,6 +103,11 @@ test('Ruirui is one closed adult surface with rigid, symmetric eyes and attached
       depths[side] = Math.max(depths[side],x)
     }
   }
+  // A broad, almost planar flank may have no vertex in a narrow
+  // measuring band. Intersect the triangulated centre section directly.
+  const bounds=sectionAt(s,new Vector3(-.4,.164,0),new Vector3(1,0,0),'x')
+  rear=bounds[0]
+  front=bounds[1]
   assert.equal(active.size,28)
   assert.ok(Math.abs(depths[0]-depths[1])<.0005)
   const paired = mirrored.filter(k=>points.has(k)).length / count
@@ -114,28 +116,28 @@ test('Ruirui is one closed adult surface with rigid, symmetric eyes and attached
   const tail=rig.tail.slice(1).reduce((total,point,i)=>total+new Vector3(...point).distanceTo(new Vector3(...rig.tail[i])),0)
   const torso=rig.chest[0]-rig.pelvis[0]
   console.log({length:front-rear,faceWidth,chestWidth,ratio:faceWidth/chestWidth,shoulder,belly,projection,torso,tail,paired,rx,ry,aspect:rx/ry})
-  assert.ok(front-rear>=.335 && front-rear<=.37)
+  assert.ok(front-rear>=.323 && front-rear<=.35)
   assert.equal(paired,1)
   const aspect=faceWidth/(crown-chin)
   console.log({aspect,headHeight:crown-chin,earHeight:earTip-rig.earL[1],tufts})
-  assert.ok(faceWidth>=.124 && faceWidth<=.132 && crown-chin>=.096 && crown-chin<=.104)
-  assert.ok(aspect>=1.24 && aspect<=1.32)
+  assert.ok(faceWidth>=.136 && faceWidth<=.141 && crown-chin>=.100 && crown-chin<=.110)
+  assert.ok(aspect>=1.29 && aspect<=1.35)
   assert.ok(earTip-rig.earL[1]>=.042 && earTip-rig.earL[1]<=.045 && tufts>100)
   assert.ok(rig.earL[0]>=.152 && rig.earL[0]<=.156)
   assert.ok(face.corneaDepth>=.0028 && face.corneaDepth<=.0035)
   assert.ok(face.orbitAngle>=Math.PI*10/180 && face.orbitAngle<=Math.PI*13/180)
-  assert.ok(faceWidth/chestWidth>=.86 && faceWidth/chestWidth<=.92)
-  assert.ok(shoulder>=.245 && shoulder<=.275 && belly>=.1 && belly<=.12)
+  assert.ok(faceWidth/chestWidth>=.82 && faceWidth/chestWidth<=.855)
+  assert.ok(shoulder>=.245 && shoulder<=.275 && belly>=.078 && belly<=.090)
   assert.ok(torso>=.20 && torso<=.225 && tail>=.27 && tail<=.31)
-  assert.ok(projection>=.016 && projection<=.0175)
+  assert.ok(projection>=.0155 && projection<=.017)
   assert.ok(rx>=.0109 && rx<=.0112 && ry>=.0091 && ry<=.0095)
   assert.ok(rx/ry>=1.18 && rx/ry<=1.22)
   const degrees=Math.atan(tilt*ry/rx)*180/Math.PI
   console.log({degrees,front,rear})
   assert.ok(degrees>=5 && degrees<=7.5)
-  assert.ok(front<.17,'Shoulder should not project beyond the forelegs')
+  assert.ok(front<.175,'Shoulder should not project beyond the forelegs')
   const spacing = (face.eyeL[2]-face.eyeR[2])/faceWidth
-  assert.ok(spacing > .38 && spacing < .415)
+  assert.ok(spacing > .345 && spacing < .365)
   const bridge=(face.eyeL[2]-face.eyeR[2])/(2*rx)-1
   assert.ok(bridge>=1.10 && bridge<=1.22 && face.eyeL[2]>=.0245 && face.eyeL[2]<=.0265)
 })
@@ -393,7 +395,7 @@ test('Ruirui adult sitting proportions, roll contacts and dance support', async 
       if(group===1) {
         top=Math.max(top,y)
         if(Math.abs(s.positions[3*i+2])<.01) {
-          if(s.positions[i*3]>.19) chin=Math.min(chin,y)
+          if(s.positions[i*3]>.2) chin=Math.min(chin,y)
           crown=Math.max(crown,y)
         }
       }
@@ -402,9 +404,9 @@ test('Ruirui adult sitting proportions, roll contacts and dance support', async 
   }
   const sit=measure()
   // Measure the seated head without ears and full silhouette including ears.
-  assert.ok(sit.top>.343 && sit.top<.365 && sit.crown-sit.chin>=.096 && sit.crown-sit.chin<=.104)
-  assert.ok(sit.ratio>=3.45 && sit.ratio<=3.65)
-  assert.ok(sit.low.slice(3).every(y=>Math.abs(y)<.003))
+  assert.ok(sit.top>.318 && sit.top<.342 && sit.crown-sit.chin>=.100 && sit.crown-sit.chin<=.110)
+  assert.ok(sit.ratio>=2.94 && sit.ratio<=3.34)
+  assert.ok(sit.low[0]<.006 && sit.low.slice(3).every(y=>Math.abs(y)<.003))
   assert.ok(Math.abs(sit.low[2])<.004)
   console.log('Sit',sit)
   pose.weights=[0,1,0,0]
@@ -431,7 +433,7 @@ test('Ruirui adult sitting proportions, roll contacts and dance support', async 
     const dance=new DanceController()
     dance.setStyle(id)
     dance.setActive(true)
-    let floor=-Infinity,depth=Infinity,accents=0,left=0,right=0
+    let floor=-Infinity,depth=Infinity,accents=0,left=0,right=0,spacing=Infinity
     for(let i=0;i<360;i++){
       pose.time=i/30
       pose.dance=dance.step(1/30,bpm)
@@ -442,13 +444,28 @@ test('Ruirui adult sitting proportions, roll contacts and dance support', async 
         const {low}=measure()
         depth=Math.min(depth,...low)
         floor=Math.max(floor,Math.min(...low.slice(3)))
+        spacing=Math.min(spacing,limbSeparation(sk))
       }
     }
     assert.ok(depth>-.003 && floor<.003, id+' floor and highest supporting paw '+[depth,floor])
     assert.ok(Math.abs(accents-12*bpm/60)<=1 && left>.05 && right>.05,id+' beats and reaches')
-    console.log(id, {bpm,accents,depth,floor})
+    console.log(id, {bpm,accents,depth,floor,spacing})
+    assert.ok(spacing>.050,id+' legs overlap')
   }
 })
+
+// Compare both paw centres and the metacarpal/metatarsal ends. At
+// 48.3 mm across the larger paws, leave at least 1.7 mm extra space.
+function limbSeparation(sk){
+  const {fl,fr,hl,hr}=sk.rig
+  let spacing=Infinity
+  for(const k of [2,3]){
+    const points=[fl,fr,hl,hr].map((leg,j)=>
+      new Vector3(...leg[k]).applyMatrix4(sk.matrices[13+3*j+k]))
+    for(let a=0;a<4;a++)for(let b=0;b<a;b++)spacing=Math.min(spacing,points[a].distanceTo(points[b]))
+  }
+  return spacing
+}
 
 test('Ruirui plants supporting pads in world coordinates through a turn', async () => {
   const {morph}=PRESET_PETS.find(p=>p.id==='ruirui')
@@ -471,6 +488,7 @@ test('Ruirui plants supporting pads in world coordinates through a turn', async 
       walkSpeed:walker.normalizedSpeed,turnRate:walker.turnRate,petIntensity:0,
       lookX:0,lookY:0,reaction,dance:null,morph})
     const world=new Matrix4().makeRotationY(walker.heading).setPosition(walker.pos)
+    spacing=Math.min(spacing,limbSeparation(sk))
     const contacts=[]
     for (let i=0;i<4;i++){
       const planted=sampleStride(walker.walkPhase,i,s.rig.legScale)[1]===0 && walker.normalizedSpeed>.075
@@ -496,7 +514,7 @@ test('Ruirui plants supporting pads in world coordinates through a turn', async 
     }
   }
   console.log({total,peak,excursion,spacing,jointGap})
-  assert.ok(spacing>.038 && excursion<.09 && jointGap<.003)
+  assert.ok(spacing>.05 && excursion<.09 && jointGap<.003)
   assert.ok(total>900 && peak<.001, 'world foot drift '+peak)
 })
 
@@ -510,7 +528,58 @@ async function adultFixture(){
   return {surface,sk,pose}
 }
 
-test('Ruirui has a domed crown, tapered lower cheeks and streamlined hindquarters', async()=>{
+function sectionAt(s,origin,direction,axis) {
+  const ray=new Ray(origin,direction)
+  const a=new Vector3(),b=new Vector3(),c=new Vector3(),hit=new Vector3()
+  let low=Infinity,high=-Infinity
+  for(let j=0;j<s.indices.length;j+=3){
+    a.fromArray(s.positions,3*s.indices[j])
+    b.fromArray(s.positions,3*s.indices[j+1])
+    c.fromArray(s.positions,3*s.indices[j+2])
+    if(!ray.intersectTriangle(a,b,c,false,hit))continue
+    low=Math.min(low,hit[axis])
+    high=Math.max(high,hit[axis])
+  }
+  assert.ok(Number.isFinite(low) && high>low)
+  return [low,high]
+}
+
+test('Ruirui has a dense ruff, soft flank, full tail and clear short-haired eye rims',async()=>{
+  const {surface:s,pose}=await adultFixture()
+  const samples=[[],[],[],[]]
+  for(let j=0;j<s.positions.length/3;j++){
+    const [x,y,z]=s.positions.subarray(3*j,3*j+3)
+    const len=s.furParams[4*j]
+    if(x>.144 && x<.19 && Math.abs(z)>.055 && y>.205 && y<.270)samples[0].push(len)
+    if(Math.abs(x)<.06 && Math.abs(z)>.07)samples[1].push(len)
+    if(s.skinIndices[4*j]===13 && y>.4)samples[2].push(z)
+    if(x>.20 && Math.hypot(y-s.face.eyeL[1],z-s.face.eyeL[2])<.01)samples[3].push(len)
+  }
+  assert.ok(samples.every(arr=>arr.length>24))
+  const mean=a=>a.reduce((v,n)=>v+n,0)/a.length
+  const [jowls,flank,tip,rims]=samples
+  const width=Math.max(...tip)-Math.min(...tip)
+  console.log({jowls:mean(jowls),flank:mean(flank),width,rims:mean(rims)})
+  assert.ok(mean(jowls)>1.22 && mean(flank)>1.25 && width>.035 && width<.04)
+  assert.ok(Math.max(...rims)<.45 && pose.morph.furSoftness>=1.32)
+})
+
+test('The continuous barrel arches above a low, round abdominal pouch',async()=>{
+  const {surface:s}=await adultFixture()
+  const back=[],underside=[]
+  for(let x=-90;x<=60;x+=15){
+    const [y0,y1]=sectionAt(s,new Vector3(x*.001,0,0),new Vector3(0,1,0),'y')
+    back.push(1000*y1)
+    underside.push(1000*y0)
+  }
+  const crest=Math.max(...back.slice(3,8)), pouch=Math.min(...underside)
+  console.log({back,underside})
+  assert.ok(crest>255 && crest<263 && crest>back[0]+3)
+  for(let i=1;i<back.length-1;i++) assert.ok(back[i]>(back[i-1]+back[i+1])/2-1.5)
+  assert.ok(pouch>=78 && pouch<=90 && underside[10]-pouch>7 && underside[0]-pouch>4)
+})
+
+test('Ruirui has a domed crown, full jowls, a broad rib cage and rounded hips', async()=>{
   const {surface:s}=await adultFixture()
   const p=s.positions
   function extent(axis,where){
@@ -522,17 +591,25 @@ test('Ruirui has a domed crown, tapered lower cheeks and streamlined hindquarter
   }
   const crown=extent(1,(x,y,z)=>x>.135 && z<.006)
   const arch=crown-extent(1,(x,y,z)=>x>.138 && Math.abs(z-.022)<.0015)
-  const half=h=>extent(2,(x,y)=>x>.136 && Math.abs(y-h)<.0018)
-  const cheek=half(.270), chin=half(.245), temple=half(.29)
-  const muzzle=extent(2,(x,y)=>x>.217 && y>.243 && y<.263)
-  assert.ok(arch>2.5 && arch<7.5 && muzzle>=23.5 && muzzle<=26.5)
-  assert.ok(cheek-chin>9 && cheek-temple>3.5 && cheek-temple<9)
-  assert.ok(half(.26)>half(.25) && half(.28)>half(.29))
+  const half=h=>extent(2,(x,y)=>x>.141 && Math.abs(y-h)<.0018)
+  const cheek=half(.240), chin=half(.223), temple=half(.268)
+  const muzzle=extent(2,(x,y)=>x>.217 && y>.221 && y<.241)
+  assert.ok(arch>2.5 && arch<7.5 && muzzle>=24 && muzzle<=28)
+  assert.ok(cheek>=68 && cheek<=70.5 && chin>63 && cheek-chin>2 && cheek-temple>2 && cheek-temple<7)
+  const eyeLine=half(s.face.eyeL[1])
+  // The broadest part sits below the eye, with a smooth return into
+  // both the lower jaw and temple, even when viewed from above.
+  assert.ok(eyeLine>66 && eyeLine<68.5 && cheek>eyeLine+1.5)
+  assert.ok(half(.238)>half(.228) && half(.258)>half(.268))
+  assert.ok(cheek>half(.248) && Math.abs(cheek-half(.235))<1)
+  const top=x0=>extent(2,(x,y)=>Math.abs(x-x0)<.0025 && y>.215 && y<.28)
+  assert.ok(top(.139)>66 && top(.159)>68 && top(.179)>66)
+  assert.ok(Math.abs(top(.159)-top(.169))<1 && top(.169)-top(.179)<2)
   const span=(l,r)=>2*extent(2,(x,y)=>x>l && x<r && y>.125 && y<.218)
   const hip=span(-.13,-.073), waist=span(-.047,-.02), shoulder=span(.06,.12)
-  assert.ok(hip<shoulder && hip<142 && hip>waist && waist>122)
+  assert.ok(shoulder>=158 && shoulder<=170 && hip>=152 && hip<=166 && waist>=158 && waist<=168 && waist>=hip && waist>=shoulder-4)
   for(const leg of [s.rig.hl,s.rig.hr]){
-    assert.ok(Math.abs(leg[3][2])>=.034 && Math.abs(leg[3][2])<=.038)
+    assert.ok(Math.abs(leg[3][2])>=.040 && Math.abs(leg[3][2])<=.043)
     assert.ok(Math.abs(leg[3][2]-leg[2][2])<.0005)
   }
   console.log({arch,cheek,chin,temple,muzzle,hip,waist,shoulder})
@@ -591,7 +668,7 @@ test('All twenty pad domes meet the floor and rise at least 2.6 mm above the sur
   console.log({reliefMm:heights})
 })
 
-test('The brow slopes into the crown, both rear ankles taper and all four heels curve up',async()=>{
+test('The brow slopes into the crown, the forearms and ankles are thick and all four heels curve up',async()=>{
   const {surface:s}=await adultFixture()
   const p=s.positions
   function section(axis,where,high=true) {
@@ -603,20 +680,26 @@ test('The brow slopes into the crown, both rear ankles taper and all four heels 
     assert.ok(Number.isFinite(edge))
     return edge
   }
-  const front=[290,305,315].map(h=>section(0,(_,y,z)=>Math.abs(z)<6 && Math.abs(y-h)<1.8))
+  const front=[268,283,293].map(h=>section(0,(_,y,z)=>Math.abs(z)<6 && Math.abs(y-h)<1.8))
   assert.ok(front[0]-front[1]>7 && front[0]-front[1]<14 && front[1]-front[2]>8)
   const ankles=[]
   for(const sign of [-1,1]) for(const h of [32,42,52]){
     const slice=(x,y,z)=>x<0 && z*sign>0 && Math.abs(y-h)<1.4
     const span=section(2,slice)-section(2,slice,false)
-    assert.ok(span>29 && span<33)
+    assert.ok(span>36 && span<42.5)
+    const arm=(x,y,z)=>x>0 && z*sign>0 && Math.abs(y-h)<1.4
+    const armSpan=section(2,arm)-section(2,arm,false)
+    assert.ok(armSpan>40 && armSpan<46)
     ankles.push(span)
   }
   const heels=[]
   for(const leg of [s.rig.fl,s.rig.fr,s.rig.hl,s.rig.hr]){
     const [cx,,cz]=leg[3].map(t=>1000*t)
-    const heights=[-16,-18,-20].map(u=>section(1,(x,_,z)=>Math.abs(x-cx-u)<.92 && Math.abs(z-cz)<4,false))
+    const heights=[-17,-20,-24].map(u=>section(1,(x,_,z)=>Math.abs(x-cx-u)<.92 && Math.abs(z-cz)<4,false))
     assert.ok(heights[1]>heights[0] && heights[2]>heights[1] && heights[2]-heights[0]>2)
+    const paw=(x,y,z)=>Math.abs(z-cz)<30 && Math.abs(x-cx)<24 && y<22
+    const width=section(2,paw)-section(2,paw,false)
+    assert.ok(width>=45 && width<50)
     heels.push(heights)
   }
   console.log({front,ankles,heels})
@@ -857,7 +940,7 @@ test('The side of the sleeping neck stays unfolded from the cheek to the shoulde
   for(let j=0;j<s.indices.length;j+=3){
     const i=s.indices[j],l=s.indices[j+1],m=s.indices[j+2]
     a.fromArray(s.positions,3*i)
-    if(a.x<.084 || a.x>.17 || a.y<.19 || a.y>.28 || Math.abs(a.z)<.042) continue
+    if(a.x<.084 || a.x>.17 || a.y<.168 || a.y>.258 || Math.abs(a.z)<.042) continue
     const normal=b.fromArray(s.positions,3*l).sub(a).cross(c.fromArray(s.positions,3*m).sub(a))
     if(normal.z*Math.sign(a.z)>.65*normal.length())patch.push([i,l,m,normal.z])
   }

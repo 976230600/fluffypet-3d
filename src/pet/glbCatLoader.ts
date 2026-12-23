@@ -994,10 +994,11 @@ function bindDango(source: THREE.BufferGeometry, morph: PetMorphology): GlbPetSu
   geometry.setAttribute('aTabby', new THREE.BufferAttribute(pigment,3))
   const anatUvs = new Float32Array(uvs)
   for (let i = 0; i < positions.length / 3; i++) {
-    furParams[4*i] *= morph.furLength
+    const tail = 1-smoothstep(-.195,-.164,positions[3*i])
+    furParams[4*i] *= morph.furLength*(1+tail*(morph.tailFluff-1)*.2)
     if (morph.photoProjection === 'front') {
       const [x,y,z] = [positions[3*i],positions[3*i+1],positions[3*i+2]]
-      const a = Math.atan2(z,y-.18-.10*smoothstep(.095,.17,x))
+      const a = Math.atan2(z,y-.168-.088*smoothstep(.095,.17,x))
       anatUvs[i*2+1] = a / (Math.PI*2) + 0.5
     }
   }

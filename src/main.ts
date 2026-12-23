@@ -1076,13 +1076,13 @@ class FluffyPetApp {
       this.tmpVec.fromArray(point).applyMatrix4(this.skeleton.matrices[bone]).applyMatrix4(this.petRoot.matrixWorld)
       this.room.setBodyShadow(slot, this.tmpVec, radius)
     }
-    shade(0, 0, rig.pelvis, 0.082)
-    shade(1, 1, rig.spine, 0.08)
-    shade(2, 2, rig.chest, 0.082)
-    shade(3, 4, rig.head, rig.modelKey === 'dango' ? 0.061 : 0.069)
+    shade(0, 0, rig.pelvis, rig.modelKey === 'dango' ? .094 : .082)
+    shade(1, 1, rig.spine, rig.modelKey === 'dango' ? .092 : .08)
+    shade(2, 2, rig.chest, rig.modelKey === 'dango' ? .092 : .082)
+    shade(3, 4, rig.head, rig.modelKey === 'dango' ? 0.073 : 0.069)
     // Project the whole tail chain, including the resting tip.
     for (let i=0;i<=6;i++){
-      shade(4+i,8+Math.min(i,5),rig.tail[i],rig.modelKey==='dango' ? .021-.00095*i : .027)
+      shade(4+i,8+Math.min(i,5),rig.tail[i],rig.modelKey==='dango' ? .024-.00095*i : .027)
     }
 
     // 7. Update Cozy Sunlit Room (animated dappled leaves, fluttering curtain, dynamic 4-paw contact shadows, dance glow!)
