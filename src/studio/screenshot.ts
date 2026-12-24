@@ -60,7 +60,7 @@ export function captureStagePhoto(sourceCanvas: HTMLCanvasElement, petName: stri
   pCtx.fillStyle = '#9a7a5c'
   pCtx.font = `600 ${subSize}px ui-rounded, system-ui, sans-serif`
   pCtx.textAlign = 'right'
-  pCtx.fillText(`${dateStr} · Ruirui`, pw - pad - Math.round(pad * 0.15), textY)
+  pCtx.fillText(`${dateStr} · FluffyPet 3D`, pw - pad - Math.round(pad * 0.15), textY)
 
   return { cleanCanvas, polaroidCanvas, petName }
 }

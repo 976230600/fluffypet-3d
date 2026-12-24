@@ -1,9 +1,10 @@
-import { readingCorner } from './readingCorner'
 import * as THREE from 'three'
 import type { RoomThemeId } from '../types'
 
 export interface RoomThemeConfig {
   id: RoomThemeId
+  bgTop: string
+  bgBottom: string
   wallColor: string
   sunDir: [number, number, number]
   sunColor: string
@@ -18,21 +19,65 @@ export interface RoomThemeConfig {
 export const ROOM_THEMES: Record<RoomThemeId, RoomThemeConfig> = {
   sunroom: {
     id: 'sunroom',
+    bgTop: '#fff7e8',
+    bgBottom: '#e5be8f',
     wallColor: '#d9c0ab',
-    sunDir: [-0.58, 0.72, 0.64],
-    sunColor: '#fff8f2',
+    sunDir: [0.10, 0.74, 0.67],
+    sunColor: '#fff2d8',
     skyColor: '#e4ecf7',
-    groundColor: '#eee1d8',
-    ambientIntensity: 1.54,
-    sunIntensity: 1.62,
+    groundColor: '#d2a67f',
+    ambientIntensity: 0.96,
+    sunIntensity: 1.52,
     fogColor: '#f1dfc8',
     dappleStrength: 0.92
   },
+  sunset: {
+    id: 'sunset',
+    bgTop: '#ffd9b3',
+    bgBottom: '#b86c52',
+    wallColor: '#e9c0a3',
+    sunDir: [0.76, 0.42, 0.49],
+    sunColor: '#ffba7a',
+    skyColor: '#d9b5c9',
+    groundColor: '#b97856',
+    ambientIntensity: 0.78,
+    sunIntensity: 1.75,
+    fogColor: '#dca587',
+    dappleStrength: 1.15
+  },
+  cozyNight: {
+    id: 'cozyNight',
+    bgTop: '#2b3048',
+    bgBottom: '#171926',
+    wallColor: '#3a3c54',
+    sunDir: [0.42, 0.82, 0.38],
+    sunColor: '#ffd28e',
+    skyColor: '#6375a6',
+    groundColor: '#56433a',
+    ambientIntensity: 0.56,
+    sunIntensity: 1.45,
+    fogColor: '#25283d',
+    dappleStrength: 0.35
+  },
+  mintStudio: {
+    id: 'mintStudio',
+    bgTop: '#eaf8f3',
+    bgBottom: '#c2e0d7',
+    wallColor: '#dff1eb',
+    sunDir: [0.45, 0.85, 0.28],
+    sunColor: '#ffffff',
+    skyColor: '#e2f4f0',
+    groundColor: '#b5cbc4',
+    ambientIntensity: 1.05,
+    sunIntensity: 1.35,
+    fogColor: '#d8ece6',
+    dappleStrength: 0.45
+  }
 }
 
 // The room is aligned with the opening camera. Its walls are outside the
 // walkable rectangle, including the corners and a full tail's length.
-const ROOM_YAW = 0.29
+const ROOM_YAW = Math.PI / 2 - 0.75
 const WALL_DISTANCE = 1.97
 const WINDOW_LEFT = -1.68
 const WINDOW_RIGHT = -0.51
@@ -201,6 +246,8 @@ uniform vec4 uPawShadow[4];
 uniform vec2 uShadowSlope;
 uniform vec3 uRipplePos;
 uniform float uRippleAge;
+uniform float uDanceGlow;
+uniform vec3 uDanceColor;
 varying vec3 vWorldPos;
 varying vec2 vPlank;
 
@@ -230,6 +277,7 @@ void main() {
   float joint = smoothstep(${WALL_DISTANCE - 0.36}, ${WALL_DISTANCE} + 0.03, edge);
   col = mix(col, baseboard() * 0.82, joint * joint);
   vec2 rel = p - uPetPos.xz;
+  if (uDanceGlow > 0.01) col += uDanceColor * exp(-dot(rel, rel) * 3.4) * uDanceGlow * 0.28;
 
   // A narrow pad print sits inside a much softer penumbra. The print vanishes
   // during toe-off while the wider shadow follows the raised paw.
@@ -240,7 +288,7 @@ void main() {
     vec4 paw = uPawShadow[i];
     vec2 q = toPet * (p - paw.xz);
     float h = max(paw.y - 0.016, 0.0);
-    vec2 pad = q / vec2(0.024, 0.031);
+    vec2 pad = q / vec2(0.031, 0.024);
     float contact = 0.68 * exp(-dot(pad,pad) - 112.0 * h);
     float penumbra = 0.32 * exp(-dot(q,q) / 0.0024);
     paws = max(paws, (contact + penumbra) * paw.w);
@@ -262,7 +310,7 @@ void main() {
     vec2 projected = (q + part.y * uShadowSlope) / (part.w + 0.47 * part.y);
     castShadow = max(castShadow, exp(-dot(projected,projected)) * (1.0 - 0.92 * h));
   }
-  vec2 under = toPet * rel / vec2(0.13, 0.19);
+  vec2 under = toPet * rel / vec2(0.19, 0.13);
   float ambient = exp(-dot(under, under)) * mix(0.29, 0.55, uPetSit);
   float shade = (1.0 - ambient) * (1.0 - 0.74 * closeShadow) *
     (1.0 - 0.94 * paws) * (1.0 - 0.61 * castShadow);
@@ -353,16 +401,17 @@ export class CozySunRoom {
   floorMat!: THREE.ShaderMaterial
   wallMat!: THREE.ShaderMaterial
 
+  private sparkles!: THREE.Points
+  private sparkleVel: Float32Array
   private ripplePos = new THREE.Vector3()
   private rippleAge = 99
   private currentTheme: RoomThemeId = 'sunroom'
 
   constructor(scene: THREE.Scene) {
+    this.sparkleVel = new Float32Array(60 * 3)
     this.buildLights(scene)
-    const rim = new THREE.DirectionalLight(0xf6fbff, 1.02)
-    rim.position.set(2,2,-3)
-    scene.add(rim)
     this.buildRoom()
+    this.buildDanceSparkles()
     scene.add(this.group)
     this.applyTheme('sunroom', scene)
   }
@@ -401,6 +450,8 @@ export class CozySunRoom {
         uPawShadow: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) },
         uRipplePos: { value: this.ripplePos },
         uRippleAge: { value: 99 },
+        uDanceGlow: { value: 0 },
+        uDanceColor: { value: new THREE.Color('#ffaa66') }
       }
     })
     const floor = new THREE.PlaneGeometry(6.5, 6.5).rotateX(-Math.PI * 0.5)
@@ -436,7 +487,46 @@ export class CozySunRoom {
     )
     linen.position.set((WINDOW_LEFT + WINDOW_RIGHT) / 2, 1.177, -WALL_DISTANCE + 0.078)
     room.add(linen)
-    readingCorner(room)
+  }
+
+  private buildDanceSparkles() {
+    const count = 26
+    const pos = new Float32Array(count * 3)
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = 0
+      pos[i * 3 + 1] = -10
+      pos[i * 3 + 2] = 0
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+
+    // Cute 4-point glowing star sprite canvas
+    const c = document.createElement('canvas')
+    c.width = 64; c.height = 64
+    const ctx = c.getContext('2d')!
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30)
+    g.addColorStop(0, 'rgba(255,255,255,1)')
+    g.addColorStop(0.28, 'rgba(255,235,175,0.85)')
+    g.addColorStop(1, 'rgba(255,220,140,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, 64, 64)
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.moveTo(32, 4); ctx.quadraticCurveTo(34, 30, 60, 32)
+    ctx.quadraticCurveTo(34, 34, 32, 60); ctx.quadraticCurveTo(30, 34, 4, 32)
+    ctx.quadraticCurveTo(30, 30, 32, 4); ctx.fill()
+
+    const mat = new THREE.PointsMaterial({
+      size: 0.095,
+      map: new THREE.CanvasTexture(c),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      color: '#ffe29a'
+    })
+    this.sparkles = new THREE.Points(geo, mat)
+    this.sparkles.visible = false
+    this.group.add(this.sparkles)
   }
 
   triggerFloorRipple(x: number, z: number) {
@@ -485,6 +575,9 @@ export class CozySunRoom {
     petPos: THREE.Vector3,
     petYaw: number,
     sitBlend: number,
+    danceGlow: number,
+    danceColor: string,
+    beatPulse: number,
     pawWorld?: THREE.Vector4[]
   ) {
     this.floorMat.uniforms.uTime.value = time
@@ -495,7 +588,43 @@ export class CozySunRoom {
       const arr = this.floorMat.uniforms.uPawShadow.value as THREE.Vector4[]
       for (let i = 0; i < 4; i++) arr[i].copy(pawWorld[i])
     }
-    this.rippleAge += dt
-    this.floorMat.uniforms.uRippleAge.value = this.rippleAge
+    this.floorMat.uniforms.uDanceGlow.value = danceGlow
+    this.floorMat.uniforms.uDanceColor.value.set(danceColor)
+
+    if (this.rippleAge < 2.0) {
+      this.rippleAge += dt
+      this.floorMat.uniforms.uRippleAge.value = this.rippleAge
+    }
+
+    // Beat-synced glowing star sparkles rising around the dancing pet!
+    this.sparkles.visible = danceGlow > 0.05
+    if (this.sparkles.visible) {
+      const sAttr = this.sparkles.geometry.attributes.position as THREE.BufferAttribute
+      const mat = this.sparkles.material as THREE.PointsMaterial
+      mat.color.set(danceColor).lerp(new THREE.Color('#fff6d6'), 0.45)
+      mat.size = 0.033 + beatPulse * 0.014
+      mat.opacity = 0.66 * danceGlow
+      for (let i = 0; i < sAttr.count; i++) {
+        let x = sAttr.getX(i)
+        let y = sAttr.getY(i)
+        let z = sAttr.getZ(i)
+        if (y < -1 || y > 0.85) {
+          const ang = Math.random() * Math.PI * 2
+          const rad = 0.16 + Math.random() * 0.42
+          x = petPos.x + Math.cos(ang) * rad
+          y = 0.04 + Math.random() * 0.35
+          z = petPos.z + Math.sin(ang) * rad
+          this.sparkleVel[i * 3] = (Math.random() - 0.5) * 0.09
+          this.sparkleVel[i * 3 + 1] = 0.16 + Math.random() * 0.22
+          this.sparkleVel[i * 3 + 2] = (Math.random() - 0.5) * 0.09
+        } else {
+          x += this.sparkleVel[i * 3] * dt
+          y += this.sparkleVel[i * 3 + 1] * dt
+          z += this.sparkleVel[i * 3 + 2] * dt
+        }
+        sAttr.setXYZ(i, x, y, z)
+      }
+      sAttr.needsUpdate = true
+    }
   }
 }
