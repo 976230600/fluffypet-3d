@@ -11,7 +11,7 @@ from kitten import HEAD_SHIFT
 from PIL import Image, ImageDraw, ImageOps
 from scipy.interpolate import RBFInterpolator
 from scipy.ndimage import distance_transform_edt, map_coordinates
-from coat import ramp, mix
+from coat import ramp, mix, dorsal_mask
 
 
 class View:
@@ -78,19 +78,19 @@ V_HOLES=[[(121,472),(164,465),(195,502),(173,522),(123,511)],
          [(185,525),(243,529),(227,565),(251,594),(176,600),(188,566)]]
 # (lateral coordinate in camera plane, height, image x and y).
 FACE=[
-    (-25.4,257,173,178),(25.4,257,264,181),(-14,255,195,189),(14,255,243,191),
-    (-37,259,153,165),(37,259,284,167),(0,235.1,219,225),(0,222.8,219,252),
+    (-26,257,173,178),(26,257,264,181),(-14,255,195,189),(14,255,243,191),
+    (-37,259,153,165),(37,259,284,167),(0,233.65,219,225),(0,220.2,219,252),
     (0,207,217,277),(-14,274,198,143),(14,274,243,145),(0,265,220,162),
     (0,303,212,74),(-34,290,153,104),(34,290,277,106),
     (-55,265,119,158),(55,265,308,164),(-64,245,101,199),(64,245,323,203),
     (-43,239,144,217),(43,239,298,222),(-23,229,178,239),(23,229,259,241),
     (-46,222,138,249),(46,222,296,251),(-22,204,173,272),(22,204,253,272)]
-SIDE_FACE=[(-25,257,164,193),(25,257,247,180),(0,235.1,198,242),
-           (0,222.8,202,265),(0,207,212,286),(0,302,198,67),
+SIDE_FACE=[(-25,257,164,193),(25,257,247,180),(0,233.65,198,242),
+           (0,220.2,202,265),(0,207,212,286),(0,302,198,67),
            (17,272,212,150),(41,259,279,168),(66,242,331,203),
            (42,236,278,230),(37,222,270,264),(61,278,311,121)]
-V_FACE=[(-25,257,158,497),(25,257,264,493),(0,235.1,212,547),
-        (0,222.8,211,580),(0,206,214,608),(0,303,215,391),
+V_FACE=[(-25,257,158,497),(25,257,264,493),(0,233.65,212,547),
+        (0,220.2,211,580),(0,206,214,608),(0,303,215,391),
         (-13,273,185,458),(13,273,229,455),(-62,247,84,517),
         (62,247,335,511),(-43,229,119,566),(43,229,331,563)]
 
@@ -215,7 +215,13 @@ class Projection:
             shade,alpha=self.views[key].read(uv)
             blend=alpha*weight[ids]
             self.views[key].count+=int((blend>.01).sum())
-            col=np.clip((shade[:,None]+[11.,14.,17.])/269.025,0,1)**2.4
+            # Re-map the two populations separately. Keep the deepest
+            # ink in the bullseye and lift the silver gaps between whorls.
+            if key in ('638','632','p2','arm','tail'):
+                tone=25.+.35*shade+61*ramp(45,165,shade)
+            else:
+                tone=26.+.532*shade+47*ramp(46,184,shade)
+            col=np.clip((tone[:,None]+[11.,14.,17.])/269.025,0,1)**2.4
             out[ids]=mix(out[ids],col,blend)
         # Match the rounded sides in a slightly elevated camera and mirror
         # with a small longitudinal phase offset on the unseen side.
@@ -225,34 +231,37 @@ class Projection:
         tuck=1-ramp(-45,48,x)
         rib_y=y-(10+16*tuck)*(1-ramp(119,210,y))+10*(1-ramp(-142,-82,x))*ramp(162,229,y)
         side=ramp(24,58,a)*ramp(118,156,y)*(1-ramp(213,255,y))
-        layer('638',.88*body*side,x+2.15*np.sin(.071*rib_y)*np.sign(z),rib_y,'638')
-        layer('p2',.38*body*ramp(190,230,y),146+.59*x,220+.86*z+.23*x)
-        layer('632',.88*body*ramp(198,244,y),x,z*1.06,'632')
+        layer('638',.91*body*side,x+2.15*np.sin(.071*rib_y)*np.sign(z),rib_y,'638')
+        # Oblique views include curled limbs crossing the photographed
+        # midline. Suppress that projection inside the saddle only.
+        back=body*(1-.90*dorsal_mask(x,y,z,tail))
+        layer('p2',.38*back*ramp(190,230,y),146+.59*x,220+.86*z+.23*x)
+        layer('632',.88*back*ramp(198,244,y),x,z*1.06,'632')
         layer('v23',.42*body*(1-ramp(115,138,rib_y))*(1-ramp(19,49,a))*(1-ramp(43,81,abs(x))),210+x,568+1.4*z)
         sleeve=ramp(62,86,x)*(1-ramp(120,153,x))*ramp(31,59,y)*(1-ramp(119,156,y))
-        layer('arm',sleeve*.7,186+.60*y,245-.169*y+.43*(x-99))
-        layer('tail',tail*.42,351+13*np.sin(.1*y),282+z*.52)
+        layer('arm',sleeve*.29,186+.60*y,245-.169*y+.43*(x-99))
+        layer('tail',tail*.09,351+13*np.sin(.1*y),282+z*.52)
         y=y-HEAD_SHIFT*ramp(107,166,x)*ramp(115,211,y)
         chest=ramp(108,146,x)*ramp(108,150,y)*(1-ramp(192,215,y))
-        layer('collar',chest*.81,-z,y,'collar')
+        layer('collar',chest*.66,-z,y,'collar')
         y=pts[:,1]*1000-HEAD_SHIFT
         ear=ramp(284,310,y)*ramp(29,50,a)*(1-ramp(169,187,x))
-        layer('ear',ear*.63,135-(a-49)-.41*(y-298),93-.93*(y-286))
-        layer('637',ear*.66*(1-ramp(142,155,x)),214+(a-48),268-.92*(y-307))
+        layer('ear',ear*.28,135-(a-49)-.41*(y-298),93-.93*(y-286))
+        layer('637',ear*.34*(1-ramp(142,155,x)),214+(a-48),268-.92*(y-307))
         # No image data on mobile lid margins, the nasal leather or
         # the lip recess. Collar and cheek gates are disjoint.
-        eye=np.hypot((a-25.4)/11.5,(y-257.1-.13*(a-25.4))/8.8)
+        eye=np.hypot((a-25.675)/11.95,(y-257.1-.13*(a-25.675))/9.18)
         safe=ramp(1.11,1.49,eye)*(1-ramp(.01,.55,abs(lids[:,3])))
-        safe*=ramp(.97,1.36,np.hypot(a/9,(y-235.1)/6.4))
-        safe*=ramp(.96,1.55,np.hypot(a/16,(y-222.8)/5.2))
+        safe*=ramp(.97,1.36,np.hypot(a/9,(y-233.65)/6.4))
+        safe*=ramp(.96,1.55,np.hypot(a/16,(y-220.2)/5.2))
         face=safe*ramp(188,209,y)*(1-ramp(302,316,y))*ramp(141,176,x)
         flank=face*ramp(29,55,a)*(1-ramp(200,215,x))
         h=a+.46*(202-x)
-        layer('v29',.46*flank,272-2.8*(h-30),213-1.60*(y-250))
+        layer('v29',.21*flank,272-2.8*(h-30),213-1.60*(y-250))
         layer('p5',.46*flank,272+2.06*(h-29),324-1.7*(y-242))
-        layer('641',.64*flank,268+1.98*(h-29),333-1.59*(y-242))
-        layer('634',.48*flank,224-1.25*(h-33),254-1.21*(y-247))
-        layer('p4',.63*flank,217-1.6*(h-33),294-1.3*(y-247)-.55*(h-33))
+        layer('641',.39*flank,268+1.98*(h-29),333-1.59*(y-242))
+        layer('634',.24*flank,224-1.25*(h-33),254-1.21*(y-247))
+        layer('p4',.47*flank,217-1.6*(h-33),294-1.3*(y-247)-.55*(h-33))
         # Keep the silver whisker cushions distinct from the jaw shadow.
         front=face*ramp(171,208,x)
         front*=.28+.72*ramp(0,1,np.maximum((y-231)/12,(a-25)/15))
@@ -265,13 +274,13 @@ class Projection:
         layer('v12',.49*front,-z,y,'v12')
         layer('p0',.73*front*ramp(-17,15,-z),-z+.26*(219-x),y,'p0')
         layer('p1',.5*front,-z,y,'631',-3)
-        layer('631',front*.92,-z,y,'631')
+        # Preserve the photographed crown tufts between the fork
+        # and brow arches, with softer exposure on the temple edges.
+        crown=ramp(261,275,y)*(1-ramp(302,311,y))*(1-ramp(27,42,a))
+        layer('631',front*(.75+.15*crown),-z,y,'631')
         # Deepen charcoal without dyeing the silver whorls and lower legs.
         shade=body*ramp(98,134,pts[:,1]*1000)*(1-ramp(.1,.36,out[:,1]))
-        out*=1-.206*shade[:,None]
-        # Silver patches over both inner brows remain distinct from the M.
-        spot=np.hypot((a-12-.16*(y-273))/5.2,(y-273)/10.)
-        out=mix(out,[.84,.86,.88],.52*front*(1-ramp(.32,1.15,spot)))
+        out*=1-.12*shade[:,None]
         return out
 
     def report(self,work):

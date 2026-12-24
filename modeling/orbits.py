@@ -96,7 +96,9 @@ def socket(m,face,p):
             if inside[a]!=inside[b]:
                 key=tuple(sorted((a,b)))
                 if key not in cuts:
-                    t=np.clip(depth[a]/(depth[a]-depth[b]),.04,.96)
+                    # Leave a small endpoint guard. A larger inset can
+                    # reverse the winding of grazing cuts at the canthus.
+                    t=np.clip(depth[a]/(depth[a]-depth[b]),.012,.988)
                     cuts[key]=len(vertices)
                     vertices.append(points[a]+t*(points[b]-points[a]))
                 polygon.append(cuts[key])
@@ -152,14 +154,14 @@ def socket(m,face,p):
             # Use real millimetres rather than a fraction of a variable
             # distance. Keep the working margin narrow at both canthi.
             edge=np.linalg.norm(row-target,axis=1)
-            line=1-ease5(.37,.87,edge)
+            line=1-ease5(.27,1.29,edge)
             wgt=ease5(.0,.975,t[j,0])
             strip(row,np.c_[(closed-v)*wgt,(joy-v)*wgt,line,half*t[j,0]])
         # Wet lid edge, then a widening socket behind the eyeball.
         for j in range(1,10):
             t=j/9
             h=u*(1+.245*t)
-            k=v*(1+(.46*9.76/p['eyeRy'])*t)
+            k=v*(1+(4.49/p['eyeRy'])*t)
             d=sag(h,k)+.405-1.25*smooth(0,.2,t)-17*t*t
             strip(np.c_[h,k,d],np.c_[(closed-v)*(1-t),(joy-v)*(1-t),np.ones_like(a),half*(1.+t)])
         centre=len(vertices)

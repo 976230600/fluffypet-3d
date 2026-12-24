@@ -16,10 +16,10 @@ float upperTravel(float amount,float lateral) {
 // Convert the shared V6 expression signal only at the optical material.
 // Its original room, dance and petting responses stay available to the fur.
 export function pupilAperture(signal:number, daylight:number) {
-  const rest=.378
+  const rest=.522
   const response=signal-.572
   const dark=1-THREE.MathUtils.smoothstep(daylight,.38,.80)
-  return THREE.MathUtils.clamp(rest+response*(response>0?1.38:.54)+.176*dark,.15,.59)
+  return THREE.MathUtils.clamp(rest+response*(response>0?.81:.68)+.096*dark,.235,.64)
 }
 
 const vertex = `
@@ -79,17 +79,17 @@ void main(){
   vec2 edge=abs(pane-vec2(.036,.004)+vec2(.093*pane.y,.24*pane.x*pane.x));
   float mullion=smoothstep(.004,.018,edge.x)*smoothstep(.003,.016,edge.y);
   float curtain=(1.-smoothstep(.12,.171,edge.x))*(1.-smoothstep(.139,.211,edge.y))*mullion;
-  float glint=1.-smoothstep(.037,.057,length(pane*vec2(1.25,.9)));
+  float glint=1.-smoothstep(.039,.064,length(pane*vec2(1.18,1.06)));
   float glint2=1.-smoothstep(.01,.032,length(pane-vec2(-.095,.041)));
   float sky=smoothstep(.11,.54,R.y)*(1.-smoothstep(.59,.96,R.y));
-  spec=vec3(.78,.88,.99)*(.064*sky+.145*glass+.077*windowLight+.091*curtain)
+  spec=vec3(.78,.88,.99)*(.064*sky+.145*glass+.077*windowLight+.081*curtain)
         +vec3(1.,.972,.86)*(2.56*glint+.81*glint2);
   alpha=.925;
 #endif
   vec2 p=q/uIris;
   float r=length(p);
-  float iris=pow(abs(p.x/uPupilWidth),1.53+.29*uPupilWidth)
-            +pow(abs((p.y+.025)/(.594+.215*uPupilWidth)),2.12);
+  float iris=pow(abs(p.x/uPupilWidth),1.78+.32*uPupilWidth)
+            +pow(abs((p.y+.025)/(.587+.213*uPupilWidth)),2.12);
   float radius=sqrt(iris);
   vec2 ar=vec2(atan(p.y,p.x)/6.2831853+.18*uSide,r);
   float bundle=stroma(ar,41.,3.);
@@ -104,21 +104,23 @@ void main(){
   float crest=radius-1.21-.13*clefts-.18*bundle;
   float crypt=smoothstep(.11,.43,stroma(ar,81.,9.)-.23*fine)*exp(-14.*crest*crest);
   float collarette=exp(-27.*crest*crest);
-  vec3 sage=mix(uEyeColor,vec3(.242,.289,.222),.59);
-  vec3 colour=mix(sage,vec3(.123,.177,.144),smoothstep(.51,.95,r));
-  colour=mix(colour,vec3(.362,.275,.115),.44*collarette+.10*(1.-smoothstep(1.,1.53,radius)));
-  colour*=max(.21,.93+fibres-.49*crypt);
-  colour=mix(colour,vec3(.016,.021,.018),smoothstep(.816,.977,r+.023*clefts));
+  // Muted moss stroma, a soft ochre collarette and a shaded limbus.
+  vec3 sage=mix(uEyeColor,vec3(.156,.181,.091),.83);
+  vec3 colour=mix(sage,vec3(.082,.117,.072),smoothstep(.58,.972,r));
+  colour=mix(colour,vec3(.279,.214,.091),.382*collarette+.122*(1.-smoothstep(1.,1.53,radius)));
+  colour*=max(.21,.94+.82*fibres-.44*crypt);
+  colour=mix(colour,vec3(.013,.017,.014),smoothstep(.791,.976,r+.018*clefts));
   float x=clamp(uSide*vOptic.x/uEyeShape.x,-1.,1.);
-  float arch=sqrt(max(0.,1.-x*x))*(1.-.072*x*x);
+  float arch=sqrt(max(0.,1.-x*x))*(1.-.027*x*x);
   float closed=upperTravel(smoothstep(0.,.93,max(uBlink,uHappySquint)),uSide*vOptic.x);
-  float margin=uEyeShape.y*(uEyeShape.z*x+arch)-(.00069+uUpperLidDrop*arch)*arch*arch-.00094*smoothstep(.4,1.,-x);
+  float margin=uEyeShape.y*(uEyeShape.z*x+arch)-.00069*arch*arch-uUpperLidDrop*pow(arch,6.)-.00094*smoothstep(.4,1.,-x);
+  margin+=.0004*smoothstep(.08,.69,-x)*smoothstep(.02,.46,arch);
   float gap=mix(margin,.00068*x+(.00088+.00204*uHappySquint)*(1.-x*x)-.0003,closed)-vOptic.y;
   float shade=smoothstep(.0001,.0068,gap);
   float lunar=exp(-89.*pow(abs(length(p+vec2(.095,.025))-.712),2.))*smoothstep(.16,.66,-p.y-.31*p.x);
-  colour+=vec3(.092,.104,.064)*lunar;
-  colour=mix(vec3(.009,.01,.008),colour,smoothstep(.93,1.065,iris));
-  colour*=(.32+.68*shade)*(1.-.31*smoothstep(-.62,.48,p.y));
+  colour+=vec3(.074,.078,.030)*lunar;
+  colour=mix(vec3(.016,.019,.017),colour,smoothstep(.93,1.065,iris));
+  colour*=(.285+.715*shade)*(1.-.44*smoothstep(-.62,.48,p.y));
   vec3 ambient=mix(uGroundColor,uSkyColor,.59+.32*vAxis.y);
   vec3 light=ambient*.5+uSunColor*(.18+.67*smoothstep(-.42,.98,dot(vAxis,uSunDir)));
   vec3 reflected=mix(uSkyColor,uSunColor,.65);

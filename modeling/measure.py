@@ -86,7 +86,7 @@ def check():
     skew=float(sculpt.mouth_offset(9)-sculpt.mouth_offset(-9))
     # Compare the actual left/right rows with the lip deformation.
     liprow=mouth&(x>223)&(abs(y-(sculpt.lip_height(abs(z))-sculpt.HEAD_DROP+sculpt.mouth_offset(z)))<2)
-    assert 1.0<=gap<=1.5 and 1.1<=skew<=1.4 and np.sum(mirror[liprow]>.3)>20
+    assert 1.8<=gap<=2.1 and 1.4<=skew<=1.6 and np.sum(mirror[liprow]>.3)>20
     assert len(sculpt.tail_samples)>=31 and 36000<=len(v)<=52000
     assert (sculpt.WEB/'dango.glb').stat().st_size<=5200000
     feet = [min(y[(x*a>0)&(z*b>0)]) for a in (1,-1) for b in (1,-1)]
@@ -95,8 +95,12 @@ def check():
     assert hollow < 3.2, hollow
     assert min(overhang)>.3 and max(overhang)<6.5,overhang
     assert .32<min(relief)<=max(relief)<.6
-    assert 6.0 < mesh.volume/1.e6 < 6.9
+    assert 6.7 <= mesh.volume/1.e6 <= 7.1
     assert mesh.is_volume and mesh.body_count==1 and mesh.euler_number==2
+    # The exposed eye strips must be front-facing on the frontal UV chart.
+    rim=np.abs(lid[mesh.faces,3])
+    strips=(rim.max(1)>0)&(rim.max(1)<=1.)
+    assert np.all(mesh.face_normals[strips,0]>0), 'Fold at eyelid transition'
     assert sym<1 and max(np.abs(feet))<.01
     # Use the same midline and cheek landmarks as the web tests. Ears,
     # whiskers and ribbons do not contribute to the skull calipers.
@@ -126,11 +130,11 @@ def check():
     muzzle = 2*max(z[(x>face["nose"][0]*1000-12.7)&(hy>243)&(hy<263)])
     dome = crown-max(y[(x>138)&(np.abs(z-22)<1.5)])
     arc = [max(z[(x>141)&(np.abs(hy-h)<1.8)]) for h in (245,270,290)]
-    assert 2.4<dome<5.5 and 48<=muzzle<=56,(dome,muzzle)
+    assert 2.4<dome<5.5 and 56<=muzzle<=62,(dome,muzzle)
     assert arc[1]-arc[0]>1 and 1<arc[1]-arc[2]<6,arc
-    assert 124<waist<136 and 134<hips<146 and waist+6<min(hips,shoulder) and 138<shoulder<148,(waist,hips,shoulder)
-    assert 130<=width<=137 and 98<=height<=110,(width,height)
-    assert 1.31<=width/height<=1.45 and .88<=width/chest<=.95,(width,height,chest)
+    assert 124<waist<136 and 134<hips<146 and waist+6<min(hips,shoulder) and 150<shoulder<156,(waist,hips,shoulder)
+    assert 140<=width<=145 and 98<=height<=110,(width,height)
+    assert 1.32<=width/height<=1.45 and .91<=width/chest<=.96,(width,height,chest)
     # Match these slices to the calipers in the GLB regression suite.
     forehead = [max(x[(np.abs(z)<6)&(np.abs(hy-h)<1.8)]) for h in (290,305,315)]
     metatarsus = [np.ptp(z[(x<0)&(z>0)&(np.abs(y-h)<1.4)]) for h in (32,42,52)]
@@ -153,19 +157,24 @@ def check():
             values.append(float(np.median(web)-contact))
         pads[limb]=values
         assert 2.9<=values[0]<=3.2 and all(2.6<=h<=3.2 for h in values[1:]),values
-    assert 49.2<=ear_height<=50.53 and 28<=projection<=34 and 212<=eye_x<=214
-    assert .75<=ry/rx<=.79 and 6.8<=angle<=8.2
-    assert 11.4<=rx*1000<=12.2 and 8.6<=ry*1000<=9.0
+    assert 38<=ear_height<=42 and 23.5<=projection<=25.5 and 212<=eye_x<=214
+    assert .76<=ry/rx<=.78 and 6.8<=angle<=8.2
+    assert 11.8<=rx*1000<=12.1 and 9.1<=ry*1000<=9.25
     bridge = 2*(eye_z-rx*1000)
     assert 24.5<=eye_z<=26.5 and 1.05<=bridge/(2000*rx)<=1.22
     lip = [sculpt.lip_height(w) for w in (0,4,8,12,14)]
-    assert 1.5<max(lip)-min(lip)<3 and lip[4]>lip[3]>lip[2]
+    assert 1.25<max(lip)-min(lip)<1.6 and lip[4]<lip[3]<lip[2]
     cheek_y=y[np.argmax(np.where(cheek,z,-np.inf))]
     assert 234<cheek_y-sculpt.HEAD_SHIFT<246 and cheek_y<eye_y-12
     eye_plane_width=2*max(z[(x>141)&(np.abs(y-eye_y)<1.8)])
-    assert 128<eye_plane_width<134 and width-eye_plane_width>1.4
+    assert 135<eye_plane_width<141 and width-eye_plane_width>1.4
+    # Compare the new medial arc with the same aperture at zero lift.
+    phi=np.linspace(-np.pi,np.pi,721)
+    c,s=np.cos(phi),np.sin(phi)
+    lift=sculpt.lid_curve(c,s,p)[1]-sculpt.lid_curve(c,s,{**p,'medialLift':0.})[1]
+    assert .35<=lift.max()<=.45 and np.all(lift[(s<=0)|(c>=0)]==0.)
     covered = face["lidCoverage"]
-    assert .16<=covered<=.19
+    assert .155<=covered<=.175
     assert min(patches)>=6.5 and max(patches)<=8, patches
     assert sym==0 and max(np.abs(feet))==0
     # Intersect the sagittal seam. A flat flank can have long triangles
@@ -224,7 +233,7 @@ def check():
     dy=y[mid]-sculpt.mouth_profile(z[mid])[0]
     radius=sculpt.mouth_profile(z[mid])[1]
     depth=max(sculpt.lip_depth(dy,radius))
-    assert 1.3<depth<1.8 and max(groom[mid,0])<.01
+    assert 1.65<depth<1.95 and max(groom[mid,0])<.01
     metrics = dict(tail_arc_mm=arc_length,tail_chord_ratio=chord/arc_length,tail_pitch_deg=pitch.tolist(),
                    head_shift_mm=sculpt.HEAD_SHIFT,section_x_mm=list(range(-150,121,15)),
                    loin_mm=loin,withers_mm=withers,sternum_mm=sternum,flank_mm=flank,
@@ -233,7 +242,7 @@ def check():
                    vertices=len(v),triangles=len(mesh.faces),watertight=bool(mesh.is_watertight),
                    components=int(mesh.body_count),euler=int(mesh.euler_number),symmetry_p99_mm=sym,
                    feet_mm=feet,lid_relief_mm=relief,brow_overhang_mm=overhang,
-                   upper_lid_drop_mm=1000*face["upperLidDrop"],iris_top_coverage=covered,temple_hollow_mm=hollow,
+                   medial_lift_mm=float(lift.max()),upper_lid_drop_mm=1000*face["upperLidDrop"],iris_top_coverage=covered,temple_hollow_mm=hollow,
                    head_width_mm=width,head_height_mm=height,face_aspect=width/height,
                    chest_width_mm=chest,head_chest_ratio=width/chest,
                    crown_drop_22mm=dome,muzzle_span_mm=muzzle,cheek_profile_mm=arc,

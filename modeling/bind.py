@@ -21,8 +21,8 @@ def anchors(p):
     roots=[]
     for row in range(4):
         for column in range(4):
-            z=8.45+4.32*column+.78*row+.65*np.sin(3.6*column+2.2*row)
-            y=p['noseY']-2.71-3.18*row+.198*(z-9)-.003*(z-13)**2+.22*np.cos(column+row)
+            z=8.14+5.16*column+.97*row+.93*np.sin(3.6*column+2.2*row)
+            y=p['noseY']-3.66-3.12*row+.178*(z-9)-.008*(z-13)**2+.38*np.cos(1.17*column+row)
             x=brentq(lambda u:head(u,y+.7,z,p),197.,p['noseX']+6.)
             roots.append(mm(x,y-HEAD_DROP,z))
     shape = [p['eyeRx']*.001,p['eyeRy']*.001,EYE_SLOPE*p['eyeRx']/p['eyeRy']]
@@ -127,9 +127,9 @@ def paint(m,p):
     # At the moving shoulder, density changes sharply between strips
     # of triangles. Fit a local affine weight field on the flanks. Unlike
     # neighbour counts, equal areas have equal influence on the gradient.
-    collar=smooth(91,116,x)*(1-smooth(138,158,x))*smooth(148,165,y)*(1-smooth(182,199,y))*smooth(37,54,az)
+    collar=smooth(60,83,x)*(1-smooth(138,158,x))*smooth(148,165,y)*(1-smooth(182,199,y))*smooth(37,54,az)
     ids=np.flatnonzero(collar)
-    distance,j=cKDTree(P).query(P[ids],k=58)
+    distance,j=cKDTree(P).query(P[ids],k=66)
     offset=P[j,:2]-P[ids,None,:2]
     design=np.concatenate([np.ones((*j.shape,1)),offset],axis=2)
     kernel=np.exp(-.5*(distance/6.2)**2)*np.bincount(m.faces.ravel(),
@@ -166,7 +166,7 @@ def groom(m,p,tailW,seg,skull,ear):
     # Lay the short flank of the cheek smoothly below the orbital rim.
     length-=.058*skull*smooth(34,49,az)*smooth(169,203,x)*np.exp(-((y-268)/16.)**2)
     length+=.088*smooth(190,209,x)*np.exp(-((eyeV-1.1)/.32)**2-eyeU**2)
-    length=length*(1-ear)+(.245+.44*smooth(p['earEnd']-14,p['earEnd']-2,y))*ear
+    length=length*(1-ear)+(.245+.23*smooth(p['earEnd']-14,p['earEnd']-2,y))*ear
     # Gentle temple fringe through the transition from ruff to ear hair.
     length+=.095*skull*smooth(42,54,az)*np.exp(-((y-296)/12)**2)
     h,u,v,w=ear_frame(x,y,az,p)
@@ -175,14 +175,14 @@ def groom(m,p,tailW,seg,skull,ear):
     # the cup. Negative W encodes ear hairs and positive W the eyelid.
     opening=(1-smooth(.78,1.,np.abs(t)))*smooth(.08,.3,h)*(1-smooth(.53,.86,h))
     source=smooth(.02,.51,m.vertex_normals[:,0])*smooth(137,149,x)*(1-smooth(172,184,x))
-    tuft=opening*source*(.39+.61*smooth(.21,.77,np.abs(t)))
-    length+=tuft*.96
+    tuft=opening*source*smooth(-1.,4.3,u-p['earCup']*(1-h**1.35)*(np.minimum(1.,t*t)-.62))*(.39+.61*smooth(.21,.77,np.abs(t)))
+    length+=tuft*1.05
     # Guard hairs fan below the malar shelf and along the soft dewlap,
     # leaving both the follicle rows and the active lip margin short.
-    length+=.27*skull*smooth(226,240,y)*(1-smooth(240,248,y))*smooth(160,201,x)
+    length+=.125*skull*smooth(222,235,y)*(1-smooth(235,245,y))*smooth(160,201,x)
     # Keep the deep ruff but shorten the outermost fibres around the
     # malar arc. Carry this same weight into the tangent field below.
-    fringe = (smooth(63,68,az)*smooth(134,155,x)*(1-smooth(188,207,x))*
+    fringe = (smooth(68,73,az)*smooth(134,155,x)*(1-smooth(188,207,x))*
               smooth(240,257,y)*(1-smooth(288,306,y))*(1-ear))
     length*=1-.176*fringe
     y=height
@@ -346,18 +346,23 @@ def build():
     v[:,2]*=1-.063*jaw
     # Recede the lower jaw below the whisker cushions. The chin
     # remains ahead of the eye but rounds back towards the throat.
-    under=smooth(202,230,x)*(1-smooth(225,234,y+HEAD_SHIFT))
-    v[:,0]-=under*(6.2+2.6*smooth(5,19,abs(z)))
-    v[:,1]+=under*2.35
+    under=smooth(200,227,x)*(1-smooth(222,230.5,y+HEAD_SHIFT))
+    v[:,0]-=under*(3.4+2.1*smooth(5,19,abs(z)))
+    v[:,1]+=under*1.25
     # The lateral cushions turn up into the zygoma above the jaw.
-    v[:,1]+=2.3*smooth(10,22,abs(z))*smooth(213,230,x)*(1-smooth(238,249,y+HEAD_SHIFT))
+    v[:,1]+=2.3*smooth(10,22,abs(z))*smooth(213,230,x)*(1-smooth(235.9,246.9,y+HEAD_SHIFT))
+    # Tuck the submental fringe back towards the ruff, below the
+    # lowered lip shelf. Leave the muzzle and follicle rows in place.
+    chin=smooth(182,210,x)*(1-smooth(211,229,y+HEAD_SHIFT))*(1-smooth(12,34,abs(z)))
+    v[:,1]+=chin*2.5
+    v[:,0]-=chin*1.4
     # Crown arc and the naturally flared, low-set pinna root.
     # The multiview constraint lowers the crown relative to the template.
     arch=3.7 if flags.scan else 1.45
     v[:,1]+=arch*smooth(280,300,y)*np.exp(-(z/21)**2-((x-164)/39)**2)
     v[:,1]-=1.45*smooth(279,299,y)*np.exp(-((abs(z)-23)/11)**2-((x-164)/38)**2)
     # Taper the temple into the widened concha. Preserve tip splay.
-    inset=2.1*np.exp(-((y-280)/17)**2)+6.0*np.exp(-((y-300)/16)**2)
+    inset=1.9*np.exp(-((y-280)/17)**2)+4.5*np.exp(-((y-298)/16)**2)
     v[:,2]-=inset*np.sign(z)*smooth(46,67,abs(z))
     if flags.scan:
         from scan_fit import conform

@@ -189,36 +189,37 @@ def paint_face(mesh, p, rig, face):
     bottom=-dy-4.92+.38*w+.049*w*w+.31*np.exp(-.8*(w-3)**2)
     border=rim(rim(roof,wing,1.55),bottom,1.84)
     bridge=smooth(.4,3.4,dy)
-    rose=1-smooth(-.10-.05*bridge,.48+.28*bridge,border)
+    rose=1-smooth(-.29-.11*bridge,.76+.41*bridge,border)
     delta=w-4.46
     alar=dy+.32-.48*delta+.125*delta*delta
     nostril=np.hypot(delta*.456,alar*(.945+.18*delta))
-    nose=linear((136,85,73))*(.79+.29*smooth(-3.9,3.4,dy))[...,None]
+    nose=linear((126,84,73))*(.79+.29*smooth(-3.9,3.4,dy))[...,None]
     nose*= (1-.49*np.exp(-3.8*w*w)*(1-smooth(-3,.5,dy)))[...,None]
-    nose=blend(nose,np.array([.012,.009,.008]),(1.-.14*bridge)*smooth(-1.36,-.22,border))
-    nose=blend(nose,np.array([.019,.011,.009]),1-smooth(.53,1.13,nostril))
+    nose=blend(nose,np.array([.022,.015,.014]),(1.-.18*bridge)*smooth(-1.72,-.34,border))
+    nose=blend(nose,np.array([.013,.009,.008]),1-smooth(.45,1.38,nostril))
     nose*=np.random.default_rng(79).uniform(.93,1.07,size=(*dy.shape,1))
     w=w*.955
     dy=dy*.912
-    lip=dy+12.3+2.12*(1-np.exp(-w*w/29))-.89*smooth(8.,18.,w)
-    lip-=.67*np.tanh(1000*z/4.35)*(1-smooth(13.,24.,w))
-    half=.67*(1-smooth(.25,8.6,np.abs(1000*z-1.4)))
-    fringe=.41-.19*smooth(.05,.66,half)
+    lip=dy+13.45+1.22*(1-np.exp(-w*w/27))+.32*smooth(7.,18.,w)
+    lip-=.80*np.tanh(1000*z/4.35)*(1-smooth(13.,24.,w))
+    half=.98*(1-smooth(1.35,9.1,np.abs(1000*z-1.4)))
+    fringe=.51-.12*smooth(.05,1.,half)
     aperture=(1-smooth(half-fringe,half+fringe,np.abs(lip)))*smooth(.015,.61,half)
-    tail=1-smooth(9.,17.,w)
-    seam=np.exp(-2.16*w*w)*smooth(-12.8,-11.8,dy)*(1-smooth(-5,-3,dy))
+    tail=1-smooth(8.,18.,w)
+    seam=np.exp(-2.16*w*w)*smooth(-14.,-12.86,dy)*(1-smooth(-5,-3,dy))
     lips=np.exp(-1.85*lip*lip)*tail
-    shadow=.29*np.exp(-.129*(lip+1)**2)*tail+.23*np.exp(-.023*(dy+19)**2-.0031*w*w)
+    shadow=.48*np.exp(-.129*(lip+1)**2)*tail+.062*np.exp(-.023*(dy+19)**2-.0031*w*w)
     pores=np.zeros_like(w)
-    for i,(_,fy,fz) in enumerate(face['follicles']):
-        dz=w-1000*fz
-        pores=np.maximum(pores,(.78+.22*np.cos(5*i))*np.exp(-1.02*dz**2-2.12*(y*1000-fy*1000-.23*dz)**2))
+    for side,key in [(1,'follicles'),(-1,'folliclesR')]:
+        for i,(_,fy,fz) in enumerate(face[key]):
+            dz=z*1000*side-1000*abs(fz)
+            pores=np.maximum(pores,(.75+.25*np.cos(5*i))*np.exp(-.49*dz**2-2.33*(y*1000-fy*1000-.139*dz)**2))
     muzzle=blend(np.array([.062,.039,.033]),nose,rose)
-    mouth=np.maximum.reduce([rose, .37*pores,.72*lips,.64*seam,shadow,(.23-.085*bridge)*np.exp(-.53*border**2)])
+    mouth=np.maximum.reduce([rose, .376*pores,.69*lips,.66*seam,shadow,(.23-.085*bridge)*np.exp(-.53*border**2)])
     # Keep the exponentially small tails of the muzzle mask off the
     # forehead, including when Blender converts packed float pixels.
     mouth *= 1-smooth(8.,11.,dy)
-    muzzle=blend(muzzle,blend(np.array([.033,.018,.019]),np.array([.216,.085,.083]),.68*np.exp(-20*(lip+.72*half)**2)),aperture)
+    muzzle=blend(muzzle,blend(np.array([.027,.016,.017]),np.array([.16,.061,.067]),.56*np.exp(-20*(lip+.72*half)**2)),aperture)
     alpha=np.maximum(mouth,aperture)
     alpha[alpha<1.e-6]=0.
     pixels = np.concatenate([muzzle,alpha[...,None]],axis=-1)
@@ -705,11 +706,11 @@ def build_optics(collection,arm,body,face,points):
     theta=np.arctan2(yy,xx)
     ray=theta+.032*fibre(theta,39)*(1-r)
     f=fibre(ray,331)+.68*fibre(ray,127)+.33*fibre(ray,621)
-    pupil=np.abs(xx/.378)**1.62+np.abs((yy+.025)/.675)**2
-    c=blend(linear((162,168,126)),linear((105,124,108)),smooth(.36,.96,r))
-    c=blend(c,linear((181,153,89)),.64*np.exp(-((np.sqrt(pupil)-1.14-.04*f)/.19)**2))
-    c*=((.91+.16*f)*(1-.42*smooth(-.53,.47,yy)))[...,None]
-    c=blend(c,linear((30,35,31)),smooth(.81,.984,r))
+    pupil=np.abs(xx/.522)**1.947+np.abs((yy+.025)/.698)**2.12
+    c=blend(linear((119,129,88)),linear((81,96,74)),smooth(.57,.97,r))
+    c=blend(c,linear((147,130,82)),.53*np.exp(-((np.sqrt(pupil)-1.14-.04*f)/.19)**2))
+    c*=((.91+.14*f)*(1-.42*smooth(-.53,.47,yy)))[...,None]
+    c=blend(c,linear((30,35,31)),smooth(.79,.976,r))
     c=blend(linear((10,12,10)),c,smooth(.94,1.07,pupil))
     iris=bpy.data.images.new('Ruirui | Radial iris',N,N,alpha=False,float_buffer=True)
     iris.colorspace_settings.name='Linear Rec.709'

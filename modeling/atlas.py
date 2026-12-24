@@ -57,7 +57,7 @@ def portrait_chart(v,tri,lids,uv):
     face=np.all((x>.194)&(y>.201)&(y<.302)&(np.abs(z)<.055)&(np.abs(lids[tri,3])<=1),axis=1)
     # Open the sides of the new muzzle by carrying the depth term
     # around the axis. A plain front projection compresses the pad rims.
-    u=z*(1+coat.ramp(.008,.036,np.abs(z))*(.2455-x)/.103)
+    u=z*(1+coat.ramp(.008,.036,np.abs(z))*(.238-x)/.103)
     result[face,:,0]=.5-u[face]/.349
     result[face,:,1]=.834-(y[face]-.2515)/.349
     assert result.min()>=0 and result.max()<=1
@@ -87,8 +87,8 @@ def lid_velvet(rgb,points,lids,face):
     # across the upper arc before the chart sign changes.
     tilt=face['eyeShapeL'][2]*face['eyeShapeL'][1]/face['eyeShapeL'][0]
     height=points[:,1]-face['eyeL'][1]-tilt*delta
-    wash=upper*(.36+.37*outer)*(1-lids[:,2])*coat.ramp(.0001,.0068,height)
-    return coat.mix(rgb,[.65,.66,.68],wash)
+    wash=upper*(.25+.31*outer)*(1-lids[:,2])*coat.ramp(.0001,.0068,height)
+    return coat.mix(rgb,[.38,.401,.423],wash)
 
 
 def root_colours(tri,uv,size):
@@ -107,6 +107,10 @@ def bake(v,tri,uv,face,tail,weight,phase,lids,flow,photos=None):
     project=Projection(photos) if photos else None
     # Rasterize triangle interiors at texel centres. The source signal
     # is the continuous fur field, never a blend of vertex colours.
+    # The sign selects upper/lower lid only for animation. Interpolating
+    # that sign into a colour mask carves a dark spoke through each canthus.
+    lid_mask=lids.copy()
+    lid_mask[:,3]=abs(lids[:,3])
     a,b,c=(uv*SIZE-.5).transpose(1,0,2)
     bottom=np.ceil(np.minimum(np.minimum(a,b),c)).astype(int)
     top=np.floor(np.maximum(np.maximum(a,b),c)).astype(int)
@@ -140,24 +144,30 @@ def bake(v,tri,uv,face,tail,weight,phase,lids,flow,photos=None):
         interp=lambda z:np.einsum('ij,ij...->i...',w,z[t])
         pts=interp(v)
         rgb=coat.paint(pts,face,tail,interp(weight),interp(phase))
-        rgb=lid_velvet(rgb,pts,interp(lids),face)
+        mask=interp(lid_mask)
+        rgb=lid_velvet(rgb,pts,mask,face)
         # Fine wisps, stable in bind space across island borders.
         fibre,speck=fibres(pts,interp(flow))
         x,y,z=pts.T*1000
         brow=coat.ramp(263,278,y-HEAD_SHIFT)*coat.ramp(163,203,x)*(1-coat.ramp(18,28,np.abs(z)))
         # Scattered silver guard hairs break up the charcoal forehead fork.
-        rgb=coat.mix(rgb,[.46,.47,.49],brow*.38*coat.ramp(.17,.85,fibre))
+        rgb=coat.mix(rgb,[.46,.47,.49],brow*.105*coat.ramp(.17,.85,fibre))
         if project:
-            rgb=project.apply(pts,rgb,interp(lids),interp(weight))
+            rgb=project.apply(pts,rgb,mask,interp(weight))
+        portrait=(pts[:,0]>.099)&(pts[:,1]>.11)
+        rgb[portrait]=coat.portrait(pts[portrait],rgb[portrait],face,mask[portrait])
+        flank=(pts[:,0]<.065)&(pts[:,0]>-.177)&(pts[:,1]>.129)
+        rgb[flank]=coat.whorl(pts[flank],rgb[flank],interp(weight)[flank],project is not None)
+        rgb=coat.dorsal(pts,rgb,interp(weight))
         # Silver flecks in smoke, darker tips on silver. Avoid modulating
         # the optical margin or pushing shade values below zero.
         pepper=coat.ramp(.036,.31,rgb[:,1])*(1-coat.ramp(.49,.76,rgb[:,1]))
-        rgb*=np.clip(1+(.24+.24*pepper)*fibre+.079*speck,.13,1.84)[:,None]
-        edge=interp(lids[:,2])
-        rgb=coat.mix(rgb,np.array([.005,.004,.004]),edge)
+        rgb*=np.clip(1+(.128+.098*pepper)*fibre+.047*speck,.13,1.84)[:,None]
+        edge=mask[:,2]
+        rgb=coat.mix(rgb,np.array([.022,.019,.017]),edge)
         canvas[addr]=np.clip(269.025*np.maximum(0,rgb)**(1/2.4)-14.025,0,255)
-        normal[addr]=np.c_[127.5+23*fibre,127.5+14*speck,253.-fibre*fibre]
-        rough[addr,1]=np.clip(203+18*fibre+6*speck-98*edge,0,255)
+        normal[addr]=np.c_[127.5+18*fibre,127.5+11*speck,253.-fibre*fibre]
+        rough[addr,1]=np.clip(204+13*fibre+5*speck-98*edge,0,255)
         valid[addr]=True
     if project: project.report(WORK)
     nearest=distance_transform_edt(~valid.reshape(SIZE,SIZE),return_indices=True,return_distances=False)
@@ -165,5 +175,5 @@ def bake(v,tri,uv,face,tail,weight,phase,lids,flow,photos=None):
         image=arr.reshape(SIZE,SIZE,3)[tuple(nearest)]
         pic=Image.fromarray(image)
         if name!='silver':pic=pic.resize((1024,1024),Image.Resampling.LANCZOS)
-        pic.save(WORK/(name+'.jpg'),quality=86 if name=='silver' else 81,optimize=True,progressive=True)
+        pic.save(WORK/(name+'.jpg'),quality=83 if name=='silver' else 78,optimize=True,progressive=True)
     print('Atlas pixels',sum(valid.astype(np.int64)),flush=True)
