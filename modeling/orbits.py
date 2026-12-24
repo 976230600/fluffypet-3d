@@ -128,6 +128,7 @@ def socket(m,face,p):
         half=np.sign(s)
         u,v=lid_curve(c,s,p)
         corner=ease5(.46,1,-c)
+        # Fit the closed arc to the canthi of the reduced almond opening.
         closed=.68*c-.96*corner+.88*(1-c*c)-.30
         joy=closed+2.04*(1-c*c)-.35
         def strip(local,values):
@@ -158,7 +159,7 @@ def socket(m,face,p):
         for j in range(1,10):
             t=j/9
             h=u*(1+.245*t)
-            k=v*(1+.46*t)
+            k=v*(1+(.46*9.76/p['eyeRy'])*t)
             d=sag(h,k)+.405-1.25*smooth(0,.2,t)-17*t*t
             strip(np.c_[h,k,d],np.c_[(closed-v)*(1-t),(joy-v)*(1-t),np.ones_like(a),half*(1.+t)])
         centre=len(vertices)

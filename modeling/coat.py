@@ -43,7 +43,7 @@ def paint(points, face, tail, tailweight, segment):
     foot_y=y.copy()
     # Keep the crown, eye rings and necklaces registered after lowering
     # the skull onto the chest. The socks stay fixed at ground level.
-    lift=(260.6-1000*face['nose'][1])
+    lift=279.1-1000*face['eyeL'][1]
     skull=ramp(69,169,x)*ramp(141,208,y)
     y=y+12*ramp(32,124,y)+(lift-12)*skull
     a=np.abs(z)
@@ -106,13 +106,13 @@ def paint(points, face, tail, tailweight, segment):
     rings=ramp(-.48,.69,cos(.192*y+.05*x+sin(.14*z)+.26*ripple+.15*flick))
     leg=mx(ramp(45,80,x)*(1-ramp(124,163,y)),1-ramp(80,113,y))
     socks=ramp(31,49,y+.13*a+.57*ripple)
-    arms=mix(snow,mix(silvercoat,ink,.168+rings*.591),socks)
+    arms=mix(snow,mix(silvercoat,ink,.139+rings*.662),socks)
     coat=mix(coat,arms,leg)
     toe_axis=np.abs(a-np.where(x>0,39.6,41.6))
     tip=np.where(x>0,x-117,x+103)
     toe_axis+=.056*(tip-19)+.21*speckle
     clefts=exp(-(toe_axis/1.29)**2)+exp(-((toe_axis-8.45)/1.31)**2)
-    coat=mix(coat,ink,.097*clefts*ramp(18,24,tip)*(1-ramp(8,14,foot_y)))
+    coat=mix(coat,ink,.129*clefts*ramp(15,22,tip)*(1-ramp(8,14,foot_y)))
     # Broken necklaces sweep up at the shoulders. Pale sternum at centre.
     level=y+.25*(x-141)-.008*a*a+1.21*ripple+.064*z+1.83*wisps+1.81*speckle
     collar=mx(1-ramp(3.7,13.6,np.abs(level-214)),1-ramp(3.3,14.5,np.abs(level-188)))
@@ -146,7 +146,7 @@ def paint(points, face, tail, tailweight, segment):
     nape=mx(1-ramp(7,13,a+ripple),1-ramp(6,10,np.abs(a-25+ripple)))
     turn=ramp(120,175,x)
     stripe+=(nape-stripe)*(1-turn)
-    head=mix(silvercoat,ink,np.clip(.123+.59*stripe+.065*wisps,0,.89))
+    head=mix(silvercoat,ink,np.clip(.083+.76*stripe+.065*wisps,0,.89))
     # Paired pale wedges immediately above the inner canthi. Their
     # shoulders widen towards the brow and taper back into the M.
     dy=(y-292)/12
@@ -159,34 +159,34 @@ def paint(points, face, tail, tailweight, segment):
     lower=y-264+.19*(a-32)-.006*side**2+1.16*g+1.6*sin(.32*side)
     sweep=mx((1-ramp(1.,5.4,np.abs(upper)))*ramp(31,37,a),
              (1-ramp(1.1,5.9,np.abs(lower)))*ramp(24,34,a))
-    head=mix(head,ink,.592*sweep*ramp(163,196,x))
+    head=mix(head,ink,.72*sweep*ramp(163,196,x))
     cheek=ramp(44,68,a)*(1-ramp(273,308,y))*(.52+.48*sin(.37*y+.4*g+.11*a))
-    head=mix(head,ink,.34*cheek)
+    head=mix(head,ink,.29*cheek)
     flick_line=y-256-.23*(a-35)+1.85*sin(a*.37)+1.42*g
     head=mix(head,ink,.44*(1-ramp(.44,3.89,np.abs(flick_line)))*ramp(26,36,a)*(1-ramp(47,59,a))*ramp(163,200,x))
-    front=ramp(181,209,x)
+    front=ramp(181,205,x)
     _,ey,ez=np.array(face['eyeL'])*1000
     ey+=lift
     rx,ry,slope=face['eyeShapeL']
     eyeu=(a-ez)/(rx*1000)
     eyev=(y-ey)/(ry*1000)-slope*eyeu
     ring=(1-ramp(.015,.49,np.abs(hypot(eyeu,eyev)-1.11+.042*flick)))*ramp(-.13,.66,-eyev)
-    head=mix(head,np.array([243.,245.,247.]),front*ring*.35)
+    head=mix(head,np.array([243.,245.,247.]),front*ring*.54)
     head=mix(head,ink,.56*exp(-((a-14.8+.42*(y-273))/2.4)**2-((y-273)/9.8)**2)*front)
     mask=exp(-(a/8.4)**2-((y-268.8)/12.4)**2)*ramp(205,221,x)
-    head=mix(head,np.array([194.,182.,166.]),mask)
-    muzzle=(1-ramp(252,266,y+.14*a+.4*ripple))*front
+    head=mix(head,np.array([196.,197.,198.]),mask)
+    muzzle=(1-ramp(250,263,y+.14*a+.4*ripple))*front
     head=mix(head,snow,muzzle)
     for px,py,pz in face['follicles']:
         du=a-1000*pz
         dv=y-lift-1000*py-.2*du
-        head=mix(head,ink,.438*np.exp(-.88*du*du-1.27*dv*dv)*front)
-    head=mix(head,ink,.16*exp(-(z/7.5)**2-((y-244.)/3.)**2)*front)
+        head=mix(head,ink,.49*np.exp(-.88*du*du-1.27*dv*dv)*front)
+    head=mix(head,ink,.21*exp(-(z/9.5)**2-((y-241.)/3.)**2)*front)
     # Dark-backed, softly mottled pinnae and cool taupe concha.
     high,gap,extent,base=face['pinna']
     h=np.clip((y-300)/high,0,1)
-    dz=a-gap-extent*h+face['tipSplay']*h*(1-h)+3.1*(1-ramp(271,310,y))
-    across=dz/(6.5+(base-6.5)*(1-h**1.06))
+    dz=a-gap-extent*h+face['tipSplay']*h*(1-h)+5.1*(1-ramp(271,310,y))
+    across=dz/(8.8+(base-8.8)*(1-h**1.18))
     plane=x-153-7.5*h+.66*dz-5*(1-ramp(271,310,y))
     mid=10.5*(1-h**1.35)*(mn(1,across**2)-.57)
     ear=ramp(299,317,y)*ramp(20,38,a)*(1-ramp(172,187,x))
@@ -200,7 +200,7 @@ def paint(points, face, tail, tailweight, segment):
     # solid charcoal regardless of orientation or tail movement.
     lengths=np.r_[0,np.cumsum(np.linalg.norm(np.diff(tail,axis=0),axis=1))]
     t=np.interp(segment,np.arange(7),lengths)/lengths[-1]
-    bands=ramp(-.86,.79,cos(t*10.7*np.pi+.089*ripple+.109*flick))
-    tailcoat=mix(silvercoat*.85,ink,mx(.873*bands*(1-ramp(.699,.739,t)),ramp(.767,.823,t+.002*g)))
+    bands=ramp(-.71,.67,cos(t*10.7*np.pi+.089*ripple+.109*flick))
+    tailcoat=mix(silvercoat*.85,ink,mx(.93*bands*(1-ramp(.699,.739,t)),ramp(.767,.823,t+.002*g)))
     coat=mix(coat,tailcoat,mx(tailweight,1-ramp(-192,-166,x)))
     return np.clip(((coat+12.1*speckle[:,None]+14.025)/269.025)**2.4,0,1).astype('f')

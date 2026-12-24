@@ -21,9 +21,9 @@ def anchors(p):
     roots=[]
     for row in range(4):
         for column in range(4):
-            z=8.3+4.54*column+.89*row+.32*np.sin(3.6*column+row)
-            y=256.25-3.32*row+.153*(z-9)+.013*(z-13)**2+.23*np.cos(column+row)
-            x=brentq(lambda u:head(u,y+.7,z,p),197.,248.)
+            z=8.45+4.32*column+.78*row+.65*np.sin(3.6*column+2.2*row)
+            y=p['noseY']-2.71-3.18*row+.198*(z-9)-.003*(z-13)**2+.22*np.cos(column+row)
+            x=brentq(lambda u:head(u,y+.7,z,p),197.,p['noseX']+6.)
             roots.append(mm(x,y-HEAD_DROP,z))
     shape = [p['eyeRx']*.001,p['eyeRy']*.001,EYE_SLOPE*p['eyeRx']/p['eyeRy']]
     arc=np.linspace(0,np.pi,513)
@@ -124,6 +124,19 @@ def paint(m,p):
     for _ in range(4): w=(1-blur)*w+blur*(adj@w)/den
     spread=(.55*smooth(62,103,y)*(1-smooth(165,222,y))*smooth(23,74,x)*(1-smooth(111,144,x))+.48*weight)[:,None]
     for _ in range(7): w+=spread*((adj@w)/den-w)
+    # At the moving shoulder, density changes sharply between strips
+    # of triangles. Fit a local affine weight field on the flanks. Unlike
+    # neighbour counts, equal areas have equal influence on the gradient.
+    collar=smooth(91,116,x)*(1-smooth(138,158,x))*smooth(148,165,y)*(1-smooth(182,199,y))*smooth(37,54,az)
+    ids=np.flatnonzero(collar)
+    distance,j=cKDTree(P).query(P[ids],k=58)
+    offset=P[j,:2]-P[ids,None,:2]
+    design=np.concatenate([np.ones((*j.shape,1)),offset],axis=2)
+    kernel=np.exp(-.5*(distance/6.2)**2)*np.bincount(m.faces.ravel(),
+        weights=np.repeat(m.area_faces,3))[j]
+    weighted=design.transpose(0,2,1)*kernel[:,None,:]
+    coeff=np.linalg.solve(weighted@design,weighted@w[j])
+    w[ids]+=collar[ids,None]*(np.maximum(0,coeff[:,0])-w[ids])
     ind=np.argsort(-w,axis=1)[:,:4]
     val=np.take_along_axis(w,ind,axis=1)
     val/=val.sum(axis=1,keepdims=True)
@@ -139,8 +152,8 @@ def groom(m,p,tailW,seg,skull,ear):
     eyeV=(y-p['eyeY']-EYE_SLOPE*(az-p['eyeSep']))/p['eyeRy']
     eyeD=np.hypot(eyeU,eyeV)
     eye=(1-smooth(.82,1.15,eyeD))*smooth(190,205,x)
-    nose=(1-smooth(.83,1.25,np.hypot(z/9,(y-p['noseY'])/5.7)))*smooth(222,229,x)
-    lip=(1-smooth(1.58,3.5,np.abs(y-lip_height(az)-mouth_offset(z))-mouth_profile(z)[1]))*(1-smooth(11.,18.,az))*smooth(208,220,x)
+    nose=(1-smooth(.83,1.25,np.hypot(z/9,(y-p['noseY'])/5.7)))*smooth(p['noseX']-16,p['noseX']-8,x)
+    lip=(1-smooth(1.58,3.5,np.abs(y-lip_height(az)-mouth_offset(z))-mouth_profile(z)[1]))*(1-smooth(11.,18.,az))*smooth(p['lipX']-10,p['lipX']+6,x)
     bare=np.maximum(nose,lip)
     foot=1-smooth(14,42,height)
     chest=np.exp(-((x-135)/45)**2-((y-173)/61)**2)
@@ -153,7 +166,7 @@ def groom(m,p,tailW,seg,skull,ear):
     # Lay the short flank of the cheek smoothly below the orbital rim.
     length-=.058*skull*smooth(34,49,az)*smooth(169,203,x)*np.exp(-((y-268)/16.)**2)
     length+=.088*smooth(190,209,x)*np.exp(-((eyeV-1.1)/.32)**2-eyeU**2)
-    length=length*(1-ear)+(.245+.44*smooth(338,350,y))*ear
+    length=length*(1-ear)+(.245+.44*smooth(p['earEnd']-14,p['earEnd']-2,y))*ear
     # Gentle temple fringe through the transition from ruff to ear hair.
     length+=.095*skull*smooth(42,54,az)*np.exp(-((y-296)/12)**2)
     h,u,v,w=ear_frame(x,y,az,p)
@@ -163,7 +176,7 @@ def groom(m,p,tailW,seg,skull,ear):
     opening=(1-smooth(.78,1.,np.abs(t)))*smooth(.08,.3,h)*(1-smooth(.53,.86,h))
     source=smooth(.02,.51,m.vertex_normals[:,0])*smooth(137,149,x)*(1-smooth(172,184,x))
     tuft=opening*source*(.39+.61*smooth(.21,.77,np.abs(t)))
-    length+=tuft*1.36
+    length+=tuft*.96
     # Guard hairs fan below the malar shelf and along the soft dewlap,
     # leaving both the follicle rows and the active lip margin short.
     length+=.27*skull*smooth(226,240,y)*(1-smooth(240,248,y))*smooth(160,201,x)
@@ -318,7 +331,7 @@ def build():
     # Reproject local subdivisions onto the alar cartilage and toe
     # creases; a linear split alone cannot recover these small hollows.
     v=m.vertices
-    select=(v[:,0]>222)&(v[:,1]>208+HEAD_SHIFT)&(v[:,1]<249+HEAD_SHIFT)&(np.abs(v[:,2])<30)&(lids[:,3]==0)
+    select=(v[:,0]>p['lipX']+2)&(v[:,1]>208+HEAD_SHIFT)&(v[:,1]<249+HEAD_SHIFT)&(np.abs(v[:,2])<30)&(lids[:,3]==0)
     for _ in range(3):
         x,y,z=v[select].T
         fn=lambda xx:head(xx,y+.7+HEAD_DROP,np.abs(z),p)
@@ -331,11 +344,21 @@ def build():
     jaw=smooth(174,201,y)*smooth(130,176,x)*(1-smooth(204,235,y))*smooth(7,54,abs(z))
     v[:,1]+=jaw*9.4
     v[:,2]*=1-.063*jaw
+    # Recede the lower jaw below the whisker cushions. The chin
+    # remains ahead of the eye but rounds back towards the throat.
+    under=smooth(202,230,x)*(1-smooth(225,234,y+HEAD_SHIFT))
+    v[:,0]-=under*(6.2+2.6*smooth(5,19,abs(z)))
+    v[:,1]+=under*2.35
+    # The lateral cushions turn up into the zygoma above the jaw.
+    v[:,1]+=2.3*smooth(10,22,abs(z))*smooth(213,230,x)*(1-smooth(238,249,y+HEAD_SHIFT))
     # Crown arc and the naturally flared, low-set pinna root.
-    # Surface fitting settles the crown by roughly half a millimetre.
-    arch=2.65 if flags.scan else 2.10
+    # The multiview constraint lowers the crown relative to the template.
+    arch=3.7 if flags.scan else 1.45
     v[:,1]+=arch*smooth(280,300,y)*np.exp(-(z/21)**2-((x-164)/39)**2)
-    v[:,2]-=2.5*np.sign(z)*smooth(46,67,abs(z))*np.exp(-((y-292)/15)**2)
+    v[:,1]-=1.45*smooth(279,299,y)*np.exp(-((abs(z)-23)/11)**2-((x-164)/38)**2)
+    # Taper the temple into the widened concha. Preserve tip splay.
+    inset=2.1*np.exp(-((y-280)/17)**2)+6.0*np.exp(-((y-300)/16)**2)
+    v[:,2]-=inset*np.sign(z)*smooth(46,67,abs(z))
     if flags.scan:
         from scan_fit import conform
         conform(m,lids,flags.scan,p)
@@ -410,7 +433,22 @@ def build():
     np.savez(WORK/'Dango.npz',pigment=pigment,points=xyz,tri=tri,bones=ind,weights=val,
              rig=json.dumps(rig),face=json.dumps(face),grain=grain,params=params,uv=uv,
              lids=lids,blink=blink,smile=smile,**layers)
-    write_glb(xyz,tri,m.vertex_normals,uv,ind,val,params,grain,lids,rig,face)
+    # Avoid bias from skinny triangles where the surgical cut meets
+    # the brow. Both sides of this transition lie on the implicit skin.
+    normals=np.array(m.vertex_normals)
+    x,y,z=v.T
+    u=(abs(z)-p['eyeSep'])*np.cos(YAW)-(x-APEX)*np.sin(YAW)
+    gap=orbital_field(u,y+HEAD_DROP-p['eyeY'],p)[0]
+    band=(x>195)&(abs(lids[:,3])<.43)&(gap>3)&(gap<10)
+    q=v[band]+[0,HEAD_DROP+FLOOR_OFFSET,0]
+    def field_at(a):
+        return head(a[:,0],a[:,1],abs(a[:,2]),p)
+    grad=np.stack([field_at(q+h)-field_at(q-h) for h in .02*np.eye(3)],axis=1)
+    grad/=np.maximum(1.e-8,np.linalg.norm(grad,axis=1,keepdims=True))
+    t=smooth(3,5.6,gap[band])*(1-smooth(7.8,10,gap[band]))
+    normals[band]+=t[:,None]*(grad-normals[band])
+    normals/=np.linalg.norm(normals,axis=1,keepdims=True)
+    write_glb(xyz,tri,normals,uv,ind,val,params,grain,lids,rig,face)
     print('Baked',len(tri),'triangles',flush=True)
 
 if __name__=='__main__':

@@ -86,7 +86,7 @@ def check():
     skew=float(sculpt.mouth_offset(9)-sculpt.mouth_offset(-9))
     # Compare the actual left/right rows with the lip deformation.
     liprow=mouth&(x>223)&(abs(y-(sculpt.lip_height(abs(z))-sculpt.HEAD_DROP+sculpt.mouth_offset(z)))<2)
-    assert 3.4<=gap<=4.3 and 2.6<=skew<=3.4 and np.sum(mirror[liprow]>.3)>20
+    assert 1.0<=gap<=1.5 and 1.1<=skew<=1.4 and np.sum(mirror[liprow]>.3)>20
     assert len(sculpt.tail_samples)>=31 and 36000<=len(v)<=52000
     assert (sculpt.WEB/'dango.glb').stat().st_size<=5200000
     feet = [min(y[(x*a>0)&(z*b>0)]) for a in (1,-1) for b in (1,-1)]
@@ -153,19 +153,19 @@ def check():
             values.append(float(np.median(web)-contact))
         pads[limb]=values
         assert 2.9<=values[0]<=3.2 and all(2.6<=h<=3.2 for h in values[1:]),values
-    assert 49.2<=ear_height<=50.53 and 18.8<=projection<=20.2
-    assert .83<=ry/rx<=.87 and 6.8<=angle<=8.2
-    assert 11.4<=rx*1000<=12.2 and 9.55<=ry*1000<=9.87
+    assert 49.2<=ear_height<=50.53 and 28<=projection<=34 and 212<=eye_x<=214
+    assert .75<=ry/rx<=.79 and 6.8<=angle<=8.2
+    assert 11.4<=rx*1000<=12.2 and 8.6<=ry*1000<=9.0
     bridge = 2*(eye_z-rx*1000)
     assert 24.5<=eye_z<=26.5 and 1.05<=bridge/(2000*rx)<=1.22
     lip = [sculpt.lip_height(w) for w in (0,4,8,12,14)]
-    assert 1.5<max(lip)-min(lip)<3 and lip[3]<lip[2]
+    assert 1.5<max(lip)-min(lip)<3 and lip[4]>lip[3]>lip[2]
     cheek_y=y[np.argmax(np.where(cheek,z,-np.inf))]
     assert 234<cheek_y-sculpt.HEAD_SHIFT<246 and cheek_y<eye_y-12
     eye_plane_width=2*max(z[(x>141)&(np.abs(y-eye_y)<1.8)])
     assert 128<eye_plane_width<134 and width-eye_plane_width>1.4
     covered = face["lidCoverage"]
-    assert .10<=covered<=.13
+    assert .16<=covered<=.19
     assert min(patches)>=6.5 and max(patches)<=8, patches
     assert sym==0 and max(np.abs(feet))==0
     # Intersect the sagittal seam. A flat flank can have long triangles
@@ -224,7 +224,7 @@ def check():
     dy=y[mid]-sculpt.mouth_profile(z[mid])[0]
     radius=sculpt.mouth_profile(z[mid])[1]
     depth=max(sculpt.lip_depth(dy,radius))
-    assert 3.8<depth<5 and max(groom[mid,0])<.01
+    assert 1.3<depth<1.8 and max(groom[mid,0])<.01
     metrics = dict(tail_arc_mm=arc_length,tail_chord_ratio=chord/arc_length,tail_pitch_deg=pitch.tolist(),
                    head_shift_mm=sculpt.HEAD_SHIFT,section_x_mm=list(range(-150,121,15)),
                    loin_mm=loin,withers_mm=withers,sternum_mm=sternum,flank_mm=flank,
@@ -245,7 +245,7 @@ def check():
                    ear_tip_x_mm=x[np.argmax(np.where(bone==6,y,-np.inf))],
                    ear_furnishing_vertices=int(np.sum(groom[:,3]<-.1)),
                    pinna_degrees=np.rad2deg(np.arctan(p['earSpread']/(p['earEnd']-sculpt.EAR_Y))),
-                   nose_projection_mm=projection,eye_rx_mm=rx*1000,eye_ry_mm=ry*1000,
+                   corneal_pole_x_mm=eye_x,nose_x_mm=face['nose'][0]*1000,nose_projection_mm=projection,eye_rx_mm=rx*1000,eye_ry_mm=ry*1000,
                    lip_rest_y_mm=(np.asarray(lip)-sculpt.HEAD_DROP).tolist(),
                    eye_sep_mm=eye_z,intercanthal_mm=bridge,bridge_to_eye=bridge/(2000*rx),
                    eye_plane_width_mm=eye_plane_width,cheek_apex_y_mm=cheek_y,ear_opening_yaw_deg=np.degrees(face['earYaw']),

@@ -11,9 +11,9 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true }, appType: 'custom'
 })
 const [{ PRESET_PETS }, { bindGlbPetSurface, getModelKeyForPreset, opticalLayers }, { PetSkeleton, sampleStride, strideDistance, stridePhase, STANCE, TOE_OFF, PERIOD },
-  { PetReactionSystem, pickPetBody }, { PetWalker }, { pickingMesh }, { DanceController, DANCE_LIST }, { MUSIC_TRACKS }] =
+  { PetReactionSystem, pickPetBody }, { PetWalker }, { pickingMesh }, { DanceController, DANCE_LIST }, { MUSIC_TRACKS }, { pupilAperture }] =
   await Promise.all(['pet/presets', 'pet/glbCatLoader', 'pet/skeleton', 'animation/reactions',
-    'animation/walker', 'pet/support', 'animation/dances', 'audio/soundEngine'].map(path => vite.ssrLoadModule(`/src/${path}.ts`)))
+    'animation/walker', 'pet/support', 'animation/dances', 'audio/soundEngine', 'pet/catEyes'].map(path => vite.ssrLoadModule(`/src/${path}.ts`)))
     .finally(() => vite.close())
 
 // Dimensions in the V5 portrait chart translate with the corneal poles.
@@ -134,9 +134,9 @@ test('Ruirui is one closed adult surface with rigid, symmetric eyes and attached
   assert.ok(faceWidth/chestWidth>=.88 && faceWidth/chestWidth<=.95)
   assert.ok(shoulder>=.245 && shoulder<=.275 && belly>=.116 && belly<=.124)
   assert.ok(torso>=.20 && torso<=.225 && tail>=.27 && tail<=.31)
-  assert.ok(projection>=.0188 && projection<=.0202 && Math.abs(face.eyeL[1]-face.nose[1]-.0185)<.0003)
-  assert.ok(rx>=.01137 && rx<=.01162 && ry>=.00955 && ry<=.00987)
-  assert.ok(ry/rx>=.83 && ry/rx<=.87)
+  assert.ok(face.eyeL[0]>=.212 && face.eyeL[0]<=.214 && projection>=.028 && projection<=.034 && Math.abs(face.eyeL[1]-face.nose[1]-.022)<.0003)
+  assert.ok(rx>=.01137 && rx<=.01162 && ry>=.00865 && ry<=.00895)
+  assert.ok(ry/rx>=.75 && ry/rx<=.79)
   const degrees=Math.atan(tilt*ry/rx)*180/Math.PI
   console.log({degrees,front,rear})
   assert.ok(degrees>=6.8 && degrees<=8.2)
@@ -1200,9 +1200,9 @@ test('Both corneas sit below the supraorbital arch and the lids slide on their c
   const {surface:s}=await adultFixture()
   const {face,lids}=s
   assert.equal(s.eyes.length,2)
-  assert.ok(face.lidCoverage>=.10 && face.lidCoverage<=.13)
-  assert.ok(face.upperLidDrop>=.0007 && face.upperLidDrop<=.00085)
-  assert.ok(face.pinna[2]>=25 && face.pinna[2]<=27)
+  assert.ok(face.lidCoverage>=.16 && face.lidCoverage<=.19)
+  assert.ok(face.upperLidDrop>=.00096 && face.upperLidDrop<=.00108)
+  assert.ok(face.pinna[2]>=27.5 && face.pinna[2]<=29)
   for(const [j,layers] of s.eyes.entries()){
     const origin=j?face.eyeR:face.eyeL,side=j?-1:1
     const [inner,dome]=layers.map(g=>g.getAttribute('position'))
@@ -1223,12 +1223,12 @@ test('Both corneas sit below the supraorbital arch and the lids slide on their c
       if(Math.abs(u)<.005 && v>.008 && v<.016)high=Math.max(high,h)
       if(Math.abs(lids[i*4+3])===1)margins.push([u,v,h,lids[i*4],lids[i*4+1]])
     }
-    assert.ok(high>.001 && high<.005 && margins.length>160)
+    assert.ok(high>.0045 && high<.0055 && margins.length>160)
     const axis=margins.filter(([u])=>Math.abs(u)<.00035).map(([,v])=>v)
-    const drop=.00907-Math.max(...axis)
+    const drop=face.eyeShapeL[1]-.00069-Math.max(...axis)
     const cover=(face.irisRadius-Math.max(...margins.map(p=>p[1])))/(2*face.irisRadius)
-    assert.ok(drop>=.00068 && drop<=.0009 && Math.abs(Math.min(...axis)+.01045)<.00012)
-    assert.ok(cover>=.10 && cover<=.13 && Math.abs(cover-face.lidCoverage)<.001)
+    assert.ok(drop>=.00092 && drop<=.00110 && Math.abs(Math.min(...axis)+.00949)<.00012)
+    assert.ok(cover>=.16 && cover<=.19 && Math.abs(cover-face.lidCoverage)<.001)
     for(const [u,v,h,blink,smile] of margins){
       const sag=y=>Math.sqrt(face.globeRadius**2-u*u-y*y)-face.globeRadius
       assert.ok(h-sag(v)>.00032 && h-sag(v)<.0006)
@@ -1373,9 +1373,12 @@ test('The compact web mesh preserves a localized lip opening and the closed body
   const profile=z=>Array.from({length:81},(_,i)=>[220+i*.1,depth(220+i*.1,z)])
   const trench=z=>profile(z).filter(([h])=>h>=220 && h<226).sort((a,b)=>a[1]-b[1])[0][0]
   const skew=trench(7)-trench(-7)
-  const centre=profile(0).filter(([h])=>h>=223 && h<=226).sort((a,b)=>a[1]-b[1])[0]
+  const centre=profile(0).filter(([h])=>h>=222 && h<=224).sort((a,b)=>a[1]-b[1])[0]
   console.log({volume,skew,centre,bytes:blob.length})
-  assert.ok(skew>=2.5 && skew<=3.5 && depth(centre[0]-2.7,0)>centre[1]+3 && depth(centre[0]+2.7,0)>centre[1]+3)
+  const recess=(depth(centre[0]-1.8,0)+depth(centre[0]+1.8,0))/2-centre[1]
+  console.log({recess})
+  assert.ok(skew>=1.0 && skew<=1.5 && centre[1]>s.face.eyeL[0]*1000+15)
+  assert.ok(recess>1.05 && recess<1.85)
 })
 
 test('Shoulders and outer thighs swing above the knees as weight shifts across the pelvis',async()=>{
@@ -1473,11 +1476,18 @@ test('both irises receive room light and go black at zero irradiance', {timeout:
     const raw=await result
     assert.ok(raw?.startsWith('[['),raw)
     const [lit,dark,pupil,resting,joy,sun,maps,blinkLeaks,smileLeaks]=JSON.parse(raw)
-    console.log({lit,dark,pupil,resting,joy,sun,maps,blinkLeaks,smileLeaks})
-    assert.ok(resting>=.55 && resting<=.64 && joy>.65 && joy<=.72 && sun<.21)
+    console.log({lit,dark,pupil,driver:{resting,joy,sun},opticalWidth:{
+      day:pupilAperture(resting,.87),joy:pupilAperture(joy,.87),sun:pupilAperture(sun,1.5)
+    },maps,blinkLeaks,smileLeaks})
+    // The shared driver is unchanged. The optical material maps its
+    // measured values to aperture; measure the rendered strip as well.
+    const width=pupilAperture(resting,.87)
+    assert.ok(width>=.34 && width<=.42 && pupilAperture(sun,1.5)<.21)
+    for(const dilated of [pupilAperture(joy,.87),pupilAperture(resting,.25)])
+      assert.ok(dilated>=.54 && dilated<=.60)
     assert.deepEqual(maps,[[2048,2048],[1024,1024],[1024,1024]])
     assert.equal(blinkLeaks+smileLeaks,0)
-    assert.ok(pupil.every(v=>v>=.55 && v<=.64))
+    assert.ok(pupil.every(v=>v>=.34 && v<=.44))
     assert.ok(lit.every(v=>v>12))
     assert.deepEqual(dark,[0,0])
   } finally {

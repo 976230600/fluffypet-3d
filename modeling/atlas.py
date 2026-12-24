@@ -55,7 +55,10 @@ def portrait_chart(v,tri,lids,uv):
     x,y,z=v[tri].transpose(2,0,1)
     y=y-HEAD_SHIFT*.001
     face=np.all((x>.194)&(y>.201)&(y<.302)&(np.abs(z)<.055)&(np.abs(lids[tri,3])<=1),axis=1)
-    result[face,:,0]=.5-z[face]/.349
+    # Open the sides of the new muzzle by carrying the depth term
+    # around the axis. A plain front projection compresses the pad rims.
+    u=z*(1+coat.ramp(.008,.036,np.abs(z))*(.2455-x)/.103)
+    result[face,:,0]=.5-u[face]/.349
     result[face,:,1]=.834-(y[face]-.2515)/.349
     assert result.min()>=0 and result.max()<=1
     return result
@@ -162,5 +165,5 @@ def bake(v,tri,uv,face,tail,weight,phase,lids,flow,photos=None):
         image=arr.reshape(SIZE,SIZE,3)[tuple(nearest)]
         pic=Image.fromarray(image)
         if name!='silver':pic=pic.resize((1024,1024),Image.Resampling.LANCZOS)
-        pic.save(WORK/(name+'.jpg'),quality=84 if name=='silver' else 82,optimize=True,progressive=True)
+        pic.save(WORK/(name+'.jpg'),quality=86 if name=='silver' else 81,optimize=True,progressive=True)
     print('Atlas pixels',sum(valid.astype(np.int64)),flush=True)
