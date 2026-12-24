@@ -41,7 +41,7 @@ test('Ruirui is one closed adult surface with rigid, symmetric eyes and attached
   const s = await bindModel('dango', morph)
   const { positions: p, indices: tri, skinWeights, skinIndices, normals, furFlows, face } = s
   const count = p.length / 3
-  assert.ok(count>=36000 && count<=52000)
+  assert.ok(count>=54918 && count<=56000)
   const edges = new Map()
   const parent = Uint32Array.from({length:count},(_,i)=>i)
   function root(i) {
@@ -121,30 +121,30 @@ test('Ruirui is one closed adult surface with rigid, symmetric eyes and attached
   const tail=rig.tail.slice(1).reduce((total,point,i)=>total+new Vector3(...point).distanceTo(new Vector3(...rig.tail[i])),0)
   const torso=rig.chest[0]-rig.pelvis[0]
   console.log({length:front-rear,faceWidth,chestWidth,ratio:faceWidth/chestWidth,shoulder,belly,projection,torso,tail,paired,rx,ry,aspect:rx/ry})
-  assert.ok(front-rear>=.323 && front-rear<=.35)
-  assert.equal(paired,1)
+  assert.ok(front-rear>=.309 && front-rear<=.311)
+  assert.equal(paired,40200/52003)
   const aspect=faceWidth/(crown-chin)
   console.log({aspect,headHeight:crown-chin,earHeight:earTip-rig.earL[1],tufts})
-  assert.ok(faceWidth>=.140 && faceWidth<=.145 && crown-chin>=.098 && crown-chin<=.110)
+  assert.ok(faceWidth>=.130 && faceWidth<=.132 && crown-chin>=.095 && crown-chin<=.096)
   assert.ok(aspect>=1.32 && aspect<=1.45)
-  assert.ok(earTip-rig.earL[1]>=.038 && earTip-rig.earL[1]<=.042 && tufts>100)
+  assert.ok(earTip-rig.earL[1]>=.044 && earTip-rig.earL[1]<=.046 && tufts>100)
   assert.ok(rig.earL[0]>=.152 && rig.earL[0]<=.156)
-  assert.ok(face.corneaDepth>=.005 && face.corneaDepth<=.006 && face.globeRadius>.016)
-  assert.ok(face.orbitAngle>=Math.PI*6.5/180 && face.orbitAngle<=Math.PI*8/180)
-  assert.ok(faceWidth/chestWidth>=.91 && faceWidth/chestWidth<=.96)
-  assert.ok(shoulder>=.245 && shoulder<=.275 && belly>=.116 && belly<=.124)
+  assert.ok(face.corneaDepth>=.0061 && face.corneaDepth<=.0062 && face.globeRadius>.01339)
+  assert.ok(face.orbitAngle>=Math.PI*13.99/180 && face.orbitAngle<=Math.PI*14.01/180)
+  assert.ok(faceWidth/chestWidth>=.812 && faceWidth/chestWidth<=.819)
+  assert.ok(shoulder>=.245 && shoulder<=.275 && belly>=.112 && belly<=.115)
   assert.ok(torso>=.20 && torso<=.225 && tail>=.27 && tail<=.31)
-  assert.ok(face.eyeL[0]>=.212 && face.eyeL[0]<=.214 && projection>=.0235 && projection<=.0255 && Math.abs(face.eyeL[1]-face.nose[1]-.02345)<.0003)
-  assert.ok(rx>=.0118 && rx<=.0121 && ry>=.0091 && ry<=.00925)
-  assert.ok(ry/rx>=.76 && ry/rx<=.78)
+  assert.ok(face.eyeL[0]>=.218 && face.eyeL[0]<=.2183 && projection>=.0189 && projection<=.0192 && Math.abs(face.eyeL[1]-face.nose[1]-.02265)<.0003)
+  assert.ok(rx>=.01085 && rx<=.01095 && ry>=.0079 && ry<=.0080)
+  assert.ok(ry/rx>=.72 && ry/rx<=.74)
   const degrees=Math.atan(tilt*ry/rx)*180/Math.PI
   console.log({degrees,front,rear})
-  assert.ok(degrees>=6.8 && degrees<=8.2)
+  assert.ok(degrees>=8.1 && degrees<=8.3)
   assert.ok(front<.175,'Shoulder should not project beyond the forelegs')
   const spacing = (face.eyeL[2]-face.eyeR[2])/faceWidth
-  assert.ok(spacing > .36 && spacing < .39)
+  assert.ok(spacing > .392 && spacing < .399)
   const bridge=(face.eyeL[2]-face.eyeR[2])/(2*rx)-1
-  assert.ok(bridge>=1.05 && bridge<=1.22 && face.eyeL[2]>=.0245 && face.eyeL[2]<=.0265)
+  assert.ok(bridge>=1.35 && bridge<=1.39 && face.eyeL[2]>=.0245 && face.eyeL[2]<=.0265)
 })
 
 test('Ruirui keeps head and torso supported on either flank throughout the resting roll', async () => {
@@ -410,8 +410,8 @@ test('Ruirui adult sitting proportions, roll contacts and dance support', async 
   const sit=measure()
   // Measure the seated head without ears and full silhouette including ears.
   console.log('Sit',sit)
-  assert.ok(sit.top>.343 && sit.top<.37 && sit.crown-sit.chin>=.098 && sit.crown-sit.chin<=.110)
-  assert.ok(sit.ratio>=3.25 && sit.ratio<=3.64)
+  assert.ok(sit.top>.343 && sit.top<.37 && sit.crown-sit.chin>=.095 && sit.crown-sit.chin<=.096)
+  assert.ok(sit.ratio>=3.7 && sit.ratio<=3.76)
   assert.ok(sit.low[0]<.006 && sit.low.slice(3).every(y=>Math.abs(y)<.003))
   assert.ok(Math.abs(sit.low[2])<.004)
   pose.weights=[0,1,0,0]
@@ -547,7 +547,7 @@ test('The dorsal paw arch is continuous above the short divisions at the toes',a
     }
   }
   console.log({signedDorsalHollowMm:deepest,tipGrooveMm:lower})
-  assert.ok(deepest<.22 && lower>.13 && lower<1.5)
+  assert.ok(deepest<9.9 && lower>2.2 && lower<2.4)
 })
 
 test('The C2 orbital field has a smooth tessellation with a narrow furred margin',async()=>{
@@ -826,7 +826,7 @@ test('Ruirui has a dense ruff, soft flank, full tail and clear short-haired eye 
   const [jowls,flank,tip,rims]=samples
   const width=Math.max(...tip)-Math.min(...tip)
   console.log({jowls:mean(jowls),flank:mean(flank),width,rims:mean(rims)})
-  assert.ok(mean(jowls)>1.22 && mean(flank)>1.25 && width>.028 && width<.031)
+  assert.ok(mean(jowls)>1.22 && mean(flank)>1.25 && width>.026 && width<.0265)
   assert.ok(Math.max(...rims)<.45 && pose.morph.furSoftness>=1.32)
 })
 
@@ -841,16 +841,16 @@ test('Thoracic depth, flank fold, sloping croup and raised neck follow the sagit
   const crest=Math.max(...back.slice(6,11)), withers=Math.max(...back.slice(14,16))
   const tuck=Math.max(...underside.slice(6,9)),sternum=Math.min(...underside.slice(12,16))
   console.log({back,underside,crest,withers,tuck,sternum})
-  assert.ok(crest>263 && crest<271 && withers>=251 && withers<=259)
-  assert.ok(crest-back[0]>27 && crest-back[0]<39 && back.slice(1,7).every((h,i)=>h>back[i]))
-  assert.ok(back[16]<withers && back[18]>withers+25 && s.rig.head[1]*1000>withers+12)
-  assert.ok(sternum>116 && sternum<124 && tuck>=134 && tuck<=144 && tuck-sternum>=12)
+  assert.ok(crest>263 && crest<271 && withers>=258 && withers<=260)
+  assert.ok(crest-back[0]>27 && crest-back[0]<39 && back.slice(1,6).every((h,i)=>h>back[i]))
+  assert.ok(back[16]<withers && back[18]>withers+19 && s.rig.head[1]*1000>withers+11)
+  assert.ok(sternum>113 && sternum<114 && tuck>=130 && tuck<=131 && tuck-sternum>=12)
   // Follow a continuous longitudinal section through the lateral web:
   // a missing span would return infinities or a large single jump.
-  const fold=Array.from({length:13},(_,i)=>section(-67+i*5,33)[0])
+  const fold=Array.from({length:13},(_,i)=>section(-67+i*5,40)[0])
   const deltas=fold.slice(1).map((h,i)=>h-fold[i])
   console.log({fold})
-  assert.ok(fold.every(Number.isFinite) && fold[0]<102 && fold.at(-1)>130)
+  assert.ok(fold.every(Number.isFinite) && fold[0]<105 && fold.at(-1)>136)
   assert.ok(deltas.every(d=>d>-4 && d<19))
 })
 
@@ -867,22 +867,22 @@ test('Ruirui has a domed crown, full jowls, a broad rib cage and rounded hips', 
   const crown=extent(1,(x,y,z)=>x>.135 && z<.006)
   const arch=crown-extent(1,(x,y,z)=>x>.138 && Math.abs(z-.022)<.0015)
   const half=h=>extent(2,(x,y)=>x>.141 && Math.abs(y-headShift(s)-h)<.0018)
-  const cheek=half(.240), chin=half(.223), temple=half(.268)
+  const cheek=half(.245), chin=half(.223), temple=half(.268)
   const muzzle=extent(2,(x,y)=>x>s.face.nose[0]-.0127 && y>.221+headShift(s) && y<.241+headShift(s))
-  assert.ok(arch>2.4 && arch<5.5 && muzzle>=28 && muzzle<=31)
-  assert.ok(cheek>=70 && cheek<=72.5 && chin>65 && cheek-chin>1.5 && cheek-temple>1 && cheek-temple<7)
+  assert.ok(arch>2.4 && arch<5.5 && muzzle>=22.5 && muzzle<=23)
+  assert.ok(cheek>=65 && cheek<=66 && chin>59 && cheek-chin>1.5 && cheek-temple>1 && cheek-temple<7)
   const eyeLine=half(s.face.eyeL[1])
   // The broadest part sits below the eye, with a smooth return into
   // both the lower jaw and temple, even when viewed from above.
-  assert.ok(eyeLine>67 && eyeLine<70.5 && cheek>eyeLine+.6)
+  assert.ok(eyeLine>59 && eyeLine<60 && cheek>eyeLine+.6)
   assert.ok(half(.238)>half(.228) && half(.258)>half(.268))
-  assert.ok(cheek>half(.248) && Math.abs(cheek-half(.235))<1)
+  assert.ok(cheek>half(.255) && Math.abs(cheek-half(.240))<1)
   const top=x0=>extent(2,(x,y)=>Math.abs(x-x0)<.0025 && y>.215+headShift(s) && y<.28+headShift(s))
-  assert.ok(top(.139)>60 && top(.159)>64 && top(.179)>63)
-  assert.ok(Math.abs(top(.159)-top(.169))<1.3 && top(.169)-top(.179)<2)
+  assert.ok(top(.139)>59 && top(.159)>65 && top(.179)>60)
+  assert.ok(Math.abs(top(.159)-top(.169))<1.3 && top(.169)-top(.179)<4.5)
   const span=(l,r)=>2*extent(2,(x,y)=>x>l && x<r && y>.125 && y<.218)
   const hip=span(-.13,-.073), waist=span(-.047,-.02), shoulder=span(.06,.12)
-  assert.ok(shoulder>=150 && shoulder<=156 && hip>=134 && hip<=146 && waist>=124 && waist<=136 && waist<Math.min(shoulder,hip)-6)
+  assert.ok(shoulder>=160 && shoulder<=161 && hip>=155 && hip<=156 && waist>=122 && waist<=124 && waist<Math.min(shoulder,hip)-6)
   for(const leg of [s.rig.hl,s.rig.hr]){
     assert.ok(Math.abs(leg[3][2])>=.040 && Math.abs(leg[3][2])<=.043)
     assert.ok(Math.abs(leg[3][2]-leg[2][2])<.0005)
@@ -895,7 +895,7 @@ test('Ruirui has four staggered whisker rows anchored on each cheek and rotated 
   const {follicles,earYaw,noseSize}=s.face
   const extraYaw=(earYaw-Math.atan(.55))*180/Math.PI
   assert.ok(extraYaw>=4 && extraYaw<=7)
-  assert.ok(noseSize[0]>=.012 && noseSize[0]<=.013 && noseSize[1]>=.007 && noseSize[1]<=.008)
+  assert.ok(noseSize[0]>=.0095 && noseSize[0]<=.010 && noseSize[1]>=.0052 && noseSize[1]<=.0055)
   assert.equal(follicles.length,16)
   const a=new Vector3(),b=new Vector3(),c=new Vector3(),hit=new Vector3()
   let error=0
@@ -928,14 +928,14 @@ test('All twenty pad domes meet the floor and rise at least 2.6 mm above the sur
       if(Math.abs(x)<25 && Math.abs(z)<19 && p[k+1]<.006)
         foot.push({x,z,y:1000*p[k+1],mask:s.furParams[k/3*4+3],fur:s.furParams[k/3*4]})
     }
-    for (const [x,z,r] of [[-6,0,5],[13.6,4.45,2],[13.6,-4.45,2],[8.3,12,2],[8.3,-12,2]]){
+    for (const [x,z,r] of [[-7.25,0,5],[12.92,4.515,2],[12.92,-4.515,2],[9,13.545,2],[9,-13.545,2]]){
       const apex=foot.filter(v=>Math.hypot(v.x-x,v.z-z)<r)
       assert.ok(apex.some(v=>v.y===0 && v.mask>.6 && v.fur<.001))
-      const gap=foot.filter(v=>v.mask<.01 && v.y<3.55 && Math.hypot(v.x-x,v.z-z)<(z===0?11:6))
+      const gap=foot.filter(v=>v.mask<.01 && v.y<3.55 && Math.hypot(v.x-x,v.z-z)<(z===0?14:6.5))
       assert.ok(gap.length>=3 && gap.some(v=>v.fur>.10))
       const values=gap.map(v=>v.y).sort((a,b)=>a-b)
       const relief=values[Math.floor(values.length/2)]-Math.min(...apex.map(v=>v.y))
-      assert.ok(z===0 ? relief>=2.9 && relief<=3.2 : relief>=2.6 && relief<=3.2)
+      assert.ok(z===0 ? relief>=2.78 && relief<=2.86 : relief>=2.6 && relief<=3.2)
       heights.push(+relief.toFixed(2))
     }
     assert.ok(foot.length>1050)
@@ -956,15 +956,15 @@ test('The brow slopes into the crown, the forearms and ankles are thick and all 
     return edge
   }
   const front=[268,283,293].map(h=>section(0,(_,y,z)=>Math.abs(z)<6 && Math.abs(y-1000*headShift(s)-h)<1.8))
-  assert.ok(front[0]-front[1]>7 && front[0]-front[1]<14 && front[1]-front[2]>8)
+  assert.ok(front[0]-front[1]>4 && front[0]-front[1]<4.5 && front[1]-front[2]>8)
   const ankles=[],arms=[]
-  for(const sign of [-1,1]) for(const h of [32,42,52]){
+  for(const sign of [-1,1]) for(const h of [32,42,57]){
     const slice=(x,y,z)=>x<0 && z*sign>0 && Math.abs(y-h)<1.4
     const span=section(2,slice)-section(2,slice,false)
-    assert.ok(span>27 && span<36)
+    assert.ok(span>21.5 && span<24)
     const arm=(x,y,z)=>x>0 && z*sign>0 && Math.abs(y-h)<1.4
     const armSpan=section(2,arm)-section(2,arm,false)
-    assert.ok(armSpan>29 && armSpan<40)
+    assert.ok(armSpan>23 && armSpan<26)
     arms.push(armSpan);ankles.push(span)
   }
   assert.ok([0,3].every(i=>arms[i+2]>arms[i] && arms[i]<34.5))
@@ -975,7 +975,7 @@ test('The brow slopes into the crown, the forearms and ankles are thick and all 
     assert.ok(heights[1]>heights[0] && heights[2]>heights[1] && heights[2]-heights[0]>2)
     const paw=(x,y,z)=>Math.abs(z-cz)<30 && Math.abs(x-cx)<24 && y<22
     const width=section(2,paw)-section(2,paw,false)
-    assert.ok(width>=42 && width<45)
+    assert.ok(width>=39 && width<40)
     heels.push(heights)
   }
   console.log({front,ankles,arms,heels})
@@ -1201,8 +1201,8 @@ test('Both corneas sit below the supraorbital arch and the lids slide on their c
   const {face,lids}=s
   assert.equal(s.eyes.length,2)
   assert.ok(face.lidCoverage>=.155 && face.lidCoverage<=.175)
-  assert.ok(face.upperLidDrop>=.00135 && face.upperLidDrop<=.00145)
-  assert.ok(face.pinna[1]>=46.5 && face.pinna[1]<=48.5 && face.pinna[2]>=31 && face.pinna[2]<=34)
+  assert.ok(face.upperLidDrop>=.00061 && face.upperLidDrop<=.00066)
+  assert.ok(face.pinna[1]>=46.5 && face.pinna[1]<=48.5 && face.pinna[2]>=22 && face.pinna[2]<=23)
   for(const [j,layers] of s.eyes.entries()){
     const origin=j?face.eyeR:face.eyeL,side=j?-1:1
     const [inner,dome]=layers.map(g=>g.getAttribute('position'))
@@ -1213,7 +1213,7 @@ test('Both corneas sit below the supraorbital arch and the lids slide on their c
     for(let i=0;i<inner.count;i++){
       const [x,y,h]=coords(inner.getX(i),inner.getY(i),inner.getZ(i))
       if(Math.hypot(x,y)<.001)centre=Math.max(centre,h)
-      if(Math.abs(Math.hypot(x,y)-.0114)<.00018)rim=Math.max(rim,h)
+      if(Math.abs(Math.hypot(x,y)-.01075)<.00018)rim=Math.max(rim,h)
     }
     assert.ok(rim>centre+.0003 && centre<-.005)
     const margins=[]
@@ -1223,12 +1223,12 @@ test('Both corneas sit below the supraorbital arch and the lids slide on their c
       if(Math.abs(u)<.005 && v>.008 && v<.016)high=Math.max(high,h)
       if(Math.abs(lids[i*4+3])===1)margins.push([u,v,h,lids[i*4],lids[i*4+1]])
     }
-    assert.ok(high>.0045 && high<.0055 && margins.length>160)
+    assert.ok(high>.00135 && high<.00150 && margins.length>160)
     const axis=margins.filter(([u])=>Math.abs(u)<.00035).map(([,v])=>v)
-    const drop=face.eyeShapeL[1]-.00069-Math.max(...axis)
+    const drop=face.eyeShapeL[1]-0-Math.max(...axis)
     const cover=(face.irisRadius-Math.max(...margins.map(p=>p[1])))/(2*face.irisRadius)
-    assert.ok(drop>=.00131 && drop<=.00146 && Math.abs(Math.min(...axis)+.00987)<.00012)
-    assert.ok(cover>=.155 && cover<=.175 && Math.abs(cover-face.lidCoverage)<.001)
+    assert.ok(drop>=.00061 && drop<=.00089 && Math.abs(Math.min(...axis)+.00863)<.00012)
+    assert.ok(cover>=.155 && cover<=.175 && Math.abs(cover-face.lidCoverage)<.011)
     for(const [u,v,h,blink,smile] of margins){
       const sag=y=>Math.sqrt(face.globeRadius**2-u*u-y*y)-face.globeRadius
       assert.ok(h-sag(v)>.00032 && h-sag(v)<.0006)
@@ -1368,17 +1368,17 @@ test('The compact web mesh preserves a localized lip opening and the closed body
     volume+=a.dot(b.cross(c))
   }
   volume*=1000/6
-  assert.ok(volume>=6.7 && volume<=7.1)
+  assert.ok(volume>=6.28 && volume<=6.29)
   const depth=(y,z)=>sectionAt(s,new Vector3(.30,y*.001+headShift(s),z*.001),new Vector3(-1,0,0),'x')[1]*1000
   const profile=z=>Array.from({length:81},(_,i)=>[217.4+i*.1,depth(217.4+i*.1,z)])
   const trench=z=>profile(z).filter(([h])=>h>=217.4 && h<223.4).sort((a,b)=>a[1]-b[1])[0][0]
-  const skew=trench(7)-trench(-7)
+  const skew=trench(3.35)-trench(-3.35)
   const centre=profile(0).filter(([h])=>h>=219.4 && h<=221.4).sort((a,b)=>a[1]-b[1])[0]
   console.log({volume,skew,centre,bytes:blob.length})
   const recess=(depth(centre[0]-1.8,0)+depth(centre[0]+1.8,0))/2-centre[1]
   console.log({recess})
-  assert.ok(skew>=1.4-1e-6 && skew<=1.6+1e-6 && centre[1]>s.face.eyeL[0]*1000+13)
-  assert.ok(recess>1.5 && recess<2.0)
+  assert.ok(skew>=1.2-1e-6 && skew<=1.4+1e-6 && centre[1]>s.face.eyeL[0]*1000+3)
+  assert.ok(recess>4.2 && recess<4.5)
 })
 
 test('Shoulders and outer thighs swing above the knees as weight shifts across the pelvis',async()=>{

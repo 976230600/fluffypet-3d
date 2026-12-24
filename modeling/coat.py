@@ -1,6 +1,8 @@
 """Ruirui's silver pattern in rest coordinates. Both renderers read this bake."""
 import numpy as np
-from kitten import HEAD_SHIFT, HEAD_DROP
+# Landmark offsets of the original, hand-annotated photo projection.
+# They belong to the colour charts, independent of the surface generator.
+HEAD_SHIFT, HEAD_DROP = 14.64, 7.36
 from numpy import sin, cos, exp, hypot, maximum as mx, minimum as mn
 
 

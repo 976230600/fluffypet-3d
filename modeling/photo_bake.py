@@ -7,7 +7,7 @@ luminance pyramid is normalized over valid fur (no out-of-mask bleed).
 import json
 from pathlib import Path
 import numpy as np
-from kitten import HEAD_SHIFT
+from coat import HEAD_SHIFT
 from PIL import Image, ImageDraw, ImageOps
 from scipy.interpolate import RBFInterpolator
 from scipy.ndimage import distance_transform_edt, map_coordinates
@@ -130,9 +130,9 @@ class ScanCoat:
 
 
 class Projection:
-    def __init__(self,manifest):
+    def __init__(self,manifest,*,use_scan=True):
         sources=json.loads(Path(manifest).read_text(encoding='utf-8-sig'))
-        self.scan=ScanCoat(sources)
+        self.scan=ScanCoat(sources) if use_scan else None
         self.views={}
         self.maps={}
         def add(key,poly,levels,holes=()):
@@ -205,7 +205,7 @@ class Projection:
         x,y,z=pts.T*1000
         a=np.abs(z)
         out=rgb.copy()
-        self.scan.apply(pts,out)
+        if self.scan is not None:self.scan.apply(pts,out)
         def layer(key,weight,u,v,warp=None,offset=0):
             ids=np.flatnonzero(weight>.001)
             if not ids.size:return
@@ -247,7 +247,8 @@ class Projection:
         y=pts[:,1]*1000-HEAD_SHIFT
         ear=ramp(284,310,y)*ramp(29,50,a)*(1-ramp(169,187,x))
         layer('ear',ear*.28,135-(a-49)-.41*(y-298),93-.93*(y-286))
-        layer('637',ear*.34*(1-ramp(142,155,x)),214+(a-48),268-.92*(y-307))
+        back=(1-ramp(142,155,x)) if self.scan is not None else (1-ramp(160,173,x))
+        layer('637',ear*.34*back,214+(a-48),268-.92*(y-307))
         # No image data on mobile lid margins, the nasal leather or
         # the lip recess. Collar and cheek gates are disjoint.
         eye=np.hypot((a-25.675)/11.95,(y-257.1-.13*(a-25.675))/9.18)
@@ -285,7 +286,7 @@ class Projection:
 
     def report(self,work):
         counts={k:v.count for k,v in self.views.items()}
-        counts['scan_albedo']=self.scan.count
+        if self.scan is not None:counts['scan_albedo']=self.scan.count
         print('Photo contributions',counts,flush=True)
         assert all(n>0 for n in counts.values())
         (work/'projection.json').write_text(json.dumps(counts,indent=2))

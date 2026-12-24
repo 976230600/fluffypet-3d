@@ -1,4 +1,8 @@
-# 睿睿 V8c 模型
+# 睿睿 V9a
+
+当前构建使用通过 A2 审阅的 Blender 分层网格。请按照 [V9a 构建与校验步骤](blender_anatomy/README.md) 重建。下方 V8c 命令仅供历史版本复现，会覆盖当前模型。
+
+## 睿睿 V8c 模型
 
 主角 ID 为 `ruirui`。为兼容宠物之家和自定义猫，资源仍使用 `public/models/dango.glb`。建模单位是毫米，导出单位是米。+X 指向鼻尖，+Y 朝上，+Z 指向猫左侧。
 

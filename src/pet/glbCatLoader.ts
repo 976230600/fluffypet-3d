@@ -29,6 +29,9 @@ export interface FaceLandmarks {
   eyeShapeR: Vec3
   follicles?: Vec3[]
   folliclesR?: Vec3[]
+  browL?: Vec3[]
+  browR?: Vec3[]
+  optics1?: [number, number][]
   noseSize?: [number, number]
   earYaw?: number
   whiskerL: Vec3
@@ -1067,6 +1070,29 @@ function bindDango(source: THREE.BufferGeometry,morph:PetMorphology,raw:CachedRa
   const positions=bind('position','position',3),normals=bind('normal','normal',3)
   const skinIndices=bind('_bones','aSkinIndex',4),skinWeights=bind('_weights','aSkinWeight',4)
   const furFlows=bind('_groom','aFurFlow',3),furParams=bind('_masks','aFurParam',4,masks)
+  // The substrate uses W for the colour mix, while the root sampler
+  // needs the unmodified anatomical leather mask to place interdigital
+  // hairs. Feather slate pigment into the lit web below the toe roll.
+  if (face.optics1) {
+    const substrate=masks.slice()
+    for (let i=0;i<weld.length;i++) {
+      const y=p[3*i+1]*1000
+      if (y>=8) continue
+      const w=4*i+3, pad=masks[w]
+      const up=geometry.getAttribute('normal').getY(i)
+      const sole=1-smoothstep(3.6,8,y)
+      const floor=1-smoothstep(1.9,4.2,y)
+      const ventral=1-smoothstep(-.78,.25,up)
+      const smoke=(.306+.010*ventral+.008*floor)*Math.pow(sole,.173)
+      // The visible toe side rolls past the pad long before the apex.
+      // Keep the strongest pigment on its downward-facing load surface.
+      const load=smoothstep(.28,.94,pad)*(1-smoothstep(.54,2.66,y))
+      const side=smoothstep(-.93,-.43,up)
+      const leather=load*(1-.985*side)
+      substrate[w]=smoke+(1-smoke)*leather
+    }
+    geometry.setAttribute('aFurParam',new THREE.BufferAttribute(substrate,4))
+  }
   const lids=bind('_lid','aLid',4)
   const uvs=bind('uv','uv',2),anatUvs=bind('','aAnatUv',2,photo)
   const split=source.index!.array

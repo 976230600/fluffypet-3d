@@ -15,75 +15,55 @@ float muzzleVelvet(vec3 p) {
     *(1.-smoothstep(.022,.043,abs(p.z)));
 }
 vec3 muzzleBounce(vec3 p,vec3 normal) {
-  return vec3(.104,.105,.107)*muzzleVelvet(p)*(.27+.73*smoothstep(-.25,.84,-normal.y));
+  vec3 muzzle=vec3(.104,.105,.107)*muzzleVelvet(p)*(.27+.73*smoothstep(-.25,.84,-normal.y));
+  // Cool floor bounce on the web in shadow. Retain the dark pads and
+  // let direct illumination take over as the paw rolls toward the light.
+  float sole=uDango*(1.-smoothstep(.0035,.008,p.y));
+  float ground=smoothstep(-.12,.94,-normal.y);
+  float edge=(1.-smoothstep(.0008,.0032,p.y))*smoothstep(.10,.63,-normal.y);
+  return muzzle+vec3(.55,.62,.74)*sole*(.13+.91*ground+.67*edge);
 }
 
 // The base coat is baked once in modeling/coat.py for both renderers.
 // Silver guard hairs carry a dark terminal band, staggered per strand.
 // Ticking is strongest in the pewter middle tones and fades over the pads.
+// Preserve the measured interpad coat for the ticking pass. The shared
+// ribbon renderer interpolates a pale sole before depositing guard pigment.
+vec3 plantarTint=vec3(0.);
+float plantarWeight=0.;
 vec3 agouti(vec3 root, float seed, float t) {
+  root=mix(root,plantarTint,plantarWeight);
   float shade = dot(root,vec3(.30,.59,.11));
   float silver = smoothstep(.038,.185,shade) * (1.-smoothstep(.38,.64,shade));
   float tip = smoothstep(.42,.84,t) * (1.-smoothstep(.35,.72,seed));
   return root*(1.-.586*tip*silver)+vec3(.006,.007,.009)*t*seed*(1.-smoothstep(.025,.105,shade));
 }
 
-float nasalJoin(float a,float b,float r) {
-  float h=max(0.,r-abs(a-b));
-  return max(a,b)+.25*h*h/r;
-}
+// Pigmentation follows the baked A2 leather and oral faces. The central
+// philtrum is the only accent shared with a user-supplied custom coat.
 vec3 dangoMuzzle(vec3 col, vec3 bind, vec3 leather) {
   vec3 p=bind*1000.;
-  float w=abs(p.z), y=p.y-uNoseY*1000.;
-  if(p.x<204. || y>10. || y< -29. || w>33.) return col;
-  float front=smoothstep(207.,224.,p.x);
-  // Keep this rest curve registered to lip_height in the sculpt.
-  float lip=y+13.45+1.22*(1.-exp(-w*w/27.))+.32*smoothstep(7.,18.,w)-.80*tanh(p.z/4.35)*(1.-smoothstep(13.,24.,w));
-  float tail=1.-smoothstep(8.,18.,w);
-  float seam=exp(-2.16*w*w)*smoothstep(-14.0,-12.86,y)*(1.-smoothstep(-5.,-3.,y));
-  float mouth=exp(-1.85*lip*lip)*tail;
-  float cleft=exp(-.24*w*w-.072*(y+8.4)*(y+8.4));
-  float roll=exp(-.129*(lip+1.)*(lip+1.))*tail;
-  float chin=exp(-.023*(y+19.)*(y+19.)-.0031*w*w);
-  col*=1.-.062*chin;
-  col*=1.-front*(.18*cleft+.48*roll);
-  col=mix(col,vec3(.062,.039,.033),front*max(.66*seam,.69*mouth));
-  float halfGap=.98*(1.-smoothstep(1.35,9.1,abs(p.z-1.4)));
-  float fringe=mix(.51,.39,smoothstep(.05,1.,halfGap));
-  float gap=(1.-smoothstep(halfGap-fringe,halfGap+fringe,abs(lip)))*smoothstep(.015,.61,halfGap);
-  col*=1.-.26*exp(-.52*lip*lip)*tail;
-  float rose=exp(-20.*(lip+.72*halfGap)*(lip+.72*halfGap));
-  col=mix(col,mix(vec3(.027,.016,.017),vec3(.16,.061,.067),rose*.56),gap*front*.989);
+  float a=abs(p.z);
+  if(p.x<201. || a>32. || p.y>257. || p.y<215.)return col;
+  float cleft=exp(-1.68*a*a)*smoothstep(231.8,234.4,p.y)*(1.-smoothstep(242.3,244.7,p.y));
+  float face=smoothstep(216.,229.,p.x);
+  col*=1.-.40*cleft*face;
   float pores=0.;
   for(int i=0;i<16;i++){
     vec3 root=p.z>0.?uFollicles[i]:uFolliclesR[i];
-    vec2 d=vec2(w,p.y)-vec2(abs(root.z),root.y)*1000.;
-    d.y-=.139*d.x;
-    pores=max(pores,(.75+.25*cos(5.*float(i)))*exp(-dot(d*d,vec2(.49,2.33))));
+    vec2 d=vec2(a,p.y)-vec2(abs(root.z),root.y)*1000.;
+    d.y-=.125*d.x;
+    pores=max(pores,(.8+.2*cos(5.*float(i)))*exp(-dot(d*d,vec2(.59,2.33))));
   }
-  col=mix(col,vec3(.048,.044,.04),smoothstep(211.,220.,p.x)*.376*pores);
-  // Low, broad nasal shield with a dark alar rim and curved nares.
-  w/=.955;
-  y/=.912;
-  float top=y-3.78+.018*w*w+.27*exp(-.34*w*w);
-  float wing=w-7.2+.074*(y-.83)*(y-.83);
-  float bottom=-y-4.92+.38*w+.049*w*w+.31*exp(-.8*(w-3.)*(w-3.));
-  float border=nasalJoin(nasalJoin(top,wing,1.55),bottom,1.84);
-  float bridge=smoothstep(.4,3.4,y);
-  float skin=(1.-smoothstep(-.29-.11*bridge,.76+.41*bridge,border))*smoothstep(223.,229.,p.x);
-  float u=w-4.46;
-  float alar=y+.32-.48*u+.125*u*u;
-  float nostril=length(vec2(u*.456,alar*(.945+.18*u)));
-  vec3 nose=leather*vec3(1.01,1.073,1.08)*(.79+.29*smoothstep(-3.9,3.4,y));
-  nose*=1.-.49*exp(-3.8*w*w)*(1.-smoothstep(-3.,.5,y));
-  nose=mix(nose,vec3(.022,.015,.014),(1.-.18*bridge)*smoothstep(-1.72,-.34,border));
-  nose=mix(nose,vec3(.013,.009,.008),1.-smoothstep(.45,1.38,nostril));
-  col*=1.-(.23-.085*bridge)*exp(-.53*border*border)*smoothstep(222.,229.,p.x);
-  return mix(col,nose,skin);
+  return mix(col,vec3(.037,.033,.029),smoothstep(208.,220.,p.x)*.46*pores);
 }
 
 vec3 coatPigment(vec3 texel, vec3 p) {
-  if (uDango > .5) return texel;
+  if (uDango > .5) {
+    plantarTint=texel;
+    plantarWeight=1.-smoothstep(.006,.009,p.y);
+    return texel;
+  }
   if (uChestnut < 0.5) return texel;
   float y = p.y, x = p.x, z = p.z;
   float grain = dot(texel, vec3(0.30, 0.59, 0.11));

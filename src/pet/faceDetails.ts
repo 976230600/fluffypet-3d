@@ -61,14 +61,14 @@ export class PetFaceAndPaws {
         if (roots) {
           // Root positions are the exact points used by the follicle shader.
           const [x,y,z] = side<0 && this.face.folliclesR ? this.face.folliclesR[i] : roots[i]
-          const root = new THREE.Vector3(x-.00038,y,Math.abs(z)*side)
+          const root = new THREE.Vector3(x,y,Math.abs(z)*side)
           const phase = Math.sin(i*4.39+side*.74)
           const fan = .056 + .034*Math.sin(i*2.09+.61*side)**2 + .011*(1-row)
           const rise = .013-.021*row+.005*phase
           const guide = root.clone().add(new THREE.Vector3(.015+.003*phase,rise,side*fan*.46))
           const tip = root.clone().add(new THREE.Vector3(-.008-.012*row+.007*phase,
             .009-.038*row+.008*phase,side*fan))
-          addHair(root,guide,tip,.000163*(.93+.18*phase))
+          addHair(root,guide,tip,.000128*(.93+.18*phase))
           continue
         }
         const fan = length * (0.56 + 0.42 * Math.sin(i*1.79 + 0.55)**2 + 0.03*side)
@@ -84,10 +84,12 @@ export class PetFaceAndPaws {
       for (let i = 0; i < 3; i++) {
         const root = new THREE.Vector3(eye[0] - (adult ? .009 : .012), eye[1] + (adult ? .015 : .011) + i*0.002,
           eye[2] + side*0.0018*i)
-        if (dango) root.x -= .003
+        const anchor = (side > 0 ? this.face.browL : this.face.browR)?.[i]
+        if (anchor) root.fromArray(anchor)
+        else if (dango) root.x -= .003
         const tip = root.clone().add(new THREE.Vector3(-0.004 + i*0.003,(adult ? .027 : .032)+0.008*Math.sin(i*4+side),side*(0.009+0.009*i)))
         const curve = root.clone().lerp(tip,0.5).add(new THREE.Vector3(0.008,0.009,-side*0.003))
-        addHair(root,curve,tip,dango ? .00015 : .00018)
+        addHair(root,curve,tip,dango ? .000115 : .00018)
       }
     }
     const whiskers = new THREE.Mesh(mergeGeometries(strands), new THREE.MeshBasicMaterial({
